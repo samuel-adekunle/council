@@ -825,13 +825,13 @@ func defaultPresets() []Preset {
 			Name:        "Cross-Lab ZDR",
 			Description: "Five strict-ZDR labs with zero retention exceptions.",
 			Models: []string{
-				"openrouter/anthropic/claude-sonnet-5.5",
+				"openrouter/anthropic/claude-sonnet-5.6",
 				"openrouter/openai/gpt-6.1-terra",
 				"openrouter/mistralai/mistral-5-flash",
 				"openrouter/z-ai/glm-5.4",
 				"openrouter/x-ai/grok-4.7",
 			},
-			ChairModel: "openrouter/anthropic/claude-sonnet-5.5",
+			ChairModel: "openrouter/anthropic/claude-sonnet-5.6",
 		},
 		{
 			ID:          "frontier-council",
