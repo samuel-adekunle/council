@@ -1,0 +1,132 @@
+package providers
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/samuel-adekunle/council/internal/catalog"
+)
+
+func TestStreamOpenAICompatExtraBodyCannotOverrideCoreFields(t *testing.T) {
+	var captured map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &captured)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	router := NewRouter(&catalog.Loader{PricingPath: filepath.Join(t.TempDir(), "missing.json")})
+	model := catalog.ModelSpec{
+		ID:         "openrouter/openai/gpt-6.1-terra",
+		Provider:   "openrouter",
+		UpstreamID: "openai/gpt-6.1-terra",
+		BaseURL:    srv.URL,
+	}
+	extra := map[string]any{
+		"model":      "hijacked/model",
+		"stream":     false,
+		"max_tokens": 1,
+		"provider":   map[string]any{"zdr": true, "only": []string{"azure"}},
+	}
+
+	res, status, err := router.streamOpenAICompat(
+		context.Background(),
+		model,
+		srv.URL,
+		"test-key",
+		extra,
+		"sys",
+		"usr",
+		1234,
+		nil,
+		false,
+	)
+	if err != nil || status != http.StatusOK || res.Text != "hi" {
+		t.Fatalf("unexpected result: res=%+v status=%d err=%v", res, status, err)
+	}
+	if captured["model"] != "openai/gpt-6.1-terra" {
+		t.Fatalf("extraBody overrode model: %v", captured["model"])
+	}
+	if captured["stream"] != true {
+		t.Fatalf("extraBody overrode stream: %v", captured["stream"])
+	}
+	if captured["max_tokens"] != float64(1234) {
+		t.Fatalf("extraBody overrode max_tokens: %v", captured["max_tokens"])
+	}
+	prov, _ := captured["provider"].(map[string]any)
+	if prov["zdr"] != true {
+		t.Fatalf("provider.zdr not preserved: %+v", captured["provider"])
+	}
+}
+
+func TestStreamOpenCodeZenArgLimitAndMultiStepAndPartialErrors(t *testing.T) {
+	router := NewRouter(&catalog.Loader{})
+	model := catalog.ModelSpec{ID: "opencode/deepseek-v4.1-flash-free", Provider: "opencode"}
+
+	// 1. Prompt exceeding arg limit fails cleanly before exec.
+	oversized := strings.Repeat("a", maxOpenCodeArgBytes+10)
+	_, err := router.streamOpenCodeZen(context.Background(), model, "sys", oversized, nil)
+	if err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("expected arg limit error, got %v", err)
+	}
+
+	// 2. Fake opencode binary verifying multi-step accumulation (+= and reasoning in OutputTokens).
+	binDir := t.TempDir()
+	script := filepath.Join(binDir, "opencode")
+	writeFake := func(body string) {
+		if err := os.WriteFile(script, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", binDir+":"+os.Getenv("PATH"))
+
+	writeFake(`
+cat <<'EOF'
+{"type":"text","part":{"text":"part1 "}}
+{"type":"step_finish","part":{"tokens":{"input":10,"output":20,"reasoning":5,"cache":{"read":100}}}}
+{"type":"text","part":{"text":"part2"}}
+{"type":"step_finish","part":{"tokens":{"input":15,"output":25,"reasoning":7,"cache":{"read":200}}}}
+EOF
+`)
+	res, err := router.streamOpenCodeZen(context.Background(), model, "sys", "usr", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Text != "part1 part2" {
+		t.Fatalf("unexpected text: %q", res.Text)
+	}
+	if res.InputTokens != 25 || res.CachedTokens != 300 || res.ReasoningTokens != 12 || res.OutputTokens != 57 {
+		t.Fatalf("unexpected accumulated tokens: %+v", res)
+	}
+
+	// 3. Partial text + non-zero exit must still return error.
+	writeFake(`
+echo '{"type":"text","part":{"text":"partial"}}'
+echo 'boom' >&2
+exit 2
+`)
+	res, err = router.streamOpenCodeZen(context.Background(), model, "sys", "usr", nil)
+	if err == nil || !strings.Contains(err.Error(), "boom") || res.Text != "partial" {
+		t.Fatalf("expected partial text + error, got res=%+v err=%v", res, err)
+	}
+
+	// 4. Partial text + JSON error event must still return error.
+	writeFake(`
+echo '{"type":"text","part":{"text":"partial"}}'
+echo '{"type":"error","error":{"message":"rate limited"}}'
+`)
+	res, err = router.streamOpenCodeZen(context.Background(), model, "sys", "usr", nil)
+	if err == nil || !strings.Contains(err.Error(), "rate limited") || res.Text != "partial" {
+		t.Fatalf("expected partial text + JSON error, got res=%+v err=%v", res, err)
+	}
+}

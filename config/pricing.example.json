@@ -1,0 +1,28 @@
+{
+  "exact": {},
+  "models": {
+    "mistralai/mistral-5-flash": {
+      "label": "Mistral 5 Flash",
+      "schedule": [
+        {
+          "effective_from": "2026-01-01",
+          "fresh_in": 0.1,
+          "cache_read": 0.01,
+          "output": 0.4
+        }
+      ]
+    },
+    "vllm/": {
+      "label": "Self-hosted vLLM",
+      "schedule": [
+        {
+          "effective_from": "2026-01-01",
+          "fresh_in": 0.0,
+          "cache_read": 0.0,
+          "output": 0.0,
+          "note": "Self-hosted vLLM endpoint; $0/token API cost"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,41 @@
+# Council
+
+Single-binary Go web application for multi-LLM structured debate and consensus.
+
+## Features
+- Dynamic model catalog loaded from an OpenCode config file (`COUNCIL_OPENCODE_CONFIG`, defaulting to `~/.config/opencode/opencode.jsonc`) covering strict-ZDR OpenRouter, ZDR-eligible OpenCode Zen free models, and self-hosted vLLM endpoints, plus Gemini models via the Gemini API (`google.golang.org/genai` Interactions API).
+- Privacy badge per model (`Strict ZDR`, `Zen ZDR`, `55d Log`, `Self-Hosted`).
+- Blind Round 1 opening positions, anonymized cross-examination rounds (toggleable to Named mode), strict structured `council-vote` JSON parsing, anti-sycophancy prompts, consensus threshold, max-rounds and USD budget cap, live Chair interjection, and step-by-step pause controls.
+- Parallel token-by-token SSE streaming, embedded SPA (`//go:embed`), pure-Go SQLite WAL persistence (`modernc.org/sqlite` at `~/.local/share/council/council.db`), and Markdown transcript export.
+
+## Configuration
+Copy the example configs in `config/` as starting points:
+- `config/opencode.example.jsonc`: sample provider/model configuration (including a minimal read-only `agents.audit` definition for OpenCode Zen).
+- `config/pricing.example.json`: sample effective-dated pricing catalog.
+
+Environment variables:
+- `COUNCIL_ALLOWED_ORIGINS`: comma-separated `https://host[:port]` origins allowed on mutating `POST`/`DELETE` requests (loopback `127.0.0.1`, `localhost`, `::1` are always allowed).
+- `COUNCIL_REFERER`: optional `HTTP-Referer` sent to OpenRouter (defaults to `https://github.com/samuel-adekunle/council`).
+- `COUNCIL_PRICING_PATH`: path to a pricing JSON file (defaults to `./pricing.json`, optional when unset; errors if explicitly set and unreadable).
+- `COUNCIL_OPENCODE_CONFIG`: path to `opencode.jsonc` (defaults to `~/.config/opencode/opencode.jsonc`, optional when unset; errors if explicitly set and unreadable).
+- `COUNCIL_OPENCODE_AGENT`: OpenCode agent name used for Zen CLI calls (defaults to `audit`).
+- `GEMINI_API_KEY`: enables direct Gemini API models (also read from `~/.config/gemini/api-key` if present).
+
+All mutating `POST` and `DELETE` endpoints check `Sec-Fetch-Site` (`same-origin` or `none`) and `Origin` (rejecting userinfo, paths, queries, fragments, or non-matching scheme/port). JSON `POST` bodies require `Content-Type: application/json`, `budget_usd` is capped at `(0, 50]`, and `threshold` must be in `(0, 1]`.
+
+## Build & Test
+```bash
+# Frontend (Bun + strict TypeScript -> internal/server/static/app.js)
+cd frontend
+bun install
+bun run typecheck
+bun test
+bun run build
+cd ..
+
+# Backend & binary (embeds internal/server/static/* including icon.svg)
+go vet ./...
+go test -race ./...
+CGO_ENABLED=0 go build -trimpath -o bin/council ./cmd/council
+./bin/council --addr 127.0.0.1:8789
+```

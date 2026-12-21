@@ -1,0 +1,47 @@
+{
+  "providers": {
+    "openrouter": {
+      "settings": {
+        "baseURL": "https://openrouter.ai/api/v1",
+        "apiKey": "{env:OPENROUTER_API_KEY}"
+      },
+      "body": {
+        "provider": {
+          "zdr": true
+        }
+      },
+      "models": {
+        "mistralai/mistral-5-flash": {
+          "name": "Mistral 5 Flash"
+        }
+      }
+    },
+    "opencode": {
+      "models": {
+        "deepseek-v4.1-flash-free": {
+          "name": "DeepSeek V4.1 Flash (Free)"
+        }
+      }
+    },
+    "vllm": {
+      "settings": {
+        "baseURL": "http://127.0.0.1:8000/v1",
+        "apiKey": "{env:VLLM_API_KEY}"
+      },
+      "models": {
+        "gemma4-12b-w4a16": {
+          "name": "Gemma 4 12B"
+        }
+      }
+    }
+  },
+  "agents": {
+    "audit": {
+      "permissions": {
+        "read": "deny",
+        "write": "deny",
+        "bash": "deny"
+      }
+    }
+  }
+}

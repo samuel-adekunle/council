@@ -1,0 +1,14 @@
+{
+  "name": "council-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build src/app.ts --outfile ../internal/server/static/app.js --target browser --minify",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.13",
+    "typescript": "^5.9.3"
+  }
+}
