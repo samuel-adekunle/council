@@ -350,7 +350,7 @@ function renderModelPicker(): void {
   if (!state.models.length) {
     const empty = document.createElement("p");
     empty.className = "muted";
-    empty.textContent = "No models loaded. Configure COUNCIL_OPENCODE_CONFIG or GEMINI_API_KEY, then reload.";
+    empty.textContent = "No models loaded. Set GEMINI_API_KEY or OPENROUTER_API_KEY, copy config/opencode.example.jsonc (with opencode CLI for Zen models), or set COUNCIL_OPENCODE_CONFIG, then reload.";
     container.appendChild(empty);
     updateSelectedCount();
     return;

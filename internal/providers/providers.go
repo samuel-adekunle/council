@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,8 @@ import (
 	"google.golang.org/genai/interactions/models/operations"
 )
 
+var validOpenCodeAgentRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+
 func resolveOpenRouterReferer() string {
 	const fallback = "https://github.com/samuel-adekunle/council"
 	raw := strings.TrimSpace(os.Getenv("COUNCIL_REFERER"))
@@ -28,7 +31,7 @@ func resolveOpenRouterReferer() string {
 		return fallback
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Opaque != "" || u.Host == "" {
+	if err != nil || u.Opaque != "" || u.Host == "" || u.User != nil {
 		return fallback
 	}
 	scheme := strings.ToLower(u.Scheme)
@@ -83,7 +86,26 @@ func NewRouter(loader *catalog.Loader) *Router {
 
 func ptr[T any](v T) *T { return &v }
 
-func (r *Router) getOpenRouterKey(ctx context.Context, forceRefresh bool) (string, error) {
+func resolveConfiguredSecret(envName, filePath string) string {
+	if envName != "" {
+		if val := strings.TrimSpace(os.Getenv(envName)); val != "" {
+			return val
+		}
+	}
+	if filePath != "" {
+		if b, err := os.ReadFile(filePath); err == nil {
+			if val := strings.TrimSpace(string(b)); val != "" {
+				return val
+			}
+		}
+	}
+	return ""
+}
+
+func (r *Router) getOpenRouterKey(ctx context.Context, model catalog.ModelSpec, forceRefresh bool) (string, error) {
+	if configured := resolveConfiguredSecret(model.APIKeyEnv, model.APIKeyPath); configured != "" {
+		return configured, nil
+	}
 	r.orKeyMu.Lock()
 	defer r.orKeyMu.Unlock()
 	if !forceRefresh && r.orKey != "" {
@@ -175,13 +197,13 @@ func (r *Router) streamOpenRouter(
 	maxTokens int,
 	onDelta func(string),
 ) (CompletionResult, error) {
-	key, err := r.getOpenRouterKey(ctx, false)
+	key, err := r.getOpenRouterKey(ctx, model, false)
 	if err != nil {
 		return CompletionResult{}, err
 	}
 	res, status, err := r.streamOpenAICompat(ctx, model, model.BaseURL, key, model.ExtraBody, systemPrompt, userPrompt, maxTokens, onDelta, true)
 	if status == http.StatusUnauthorized {
-		key2, kerr := r.getOpenRouterKey(ctx, true)
+		key2, kerr := r.getOpenRouterKey(ctx, model, true)
 		if kerr == nil && key2 != key {
 			res, _, err = r.streamOpenAICompat(ctx, model, model.BaseURL, key2, model.ExtraBody, systemPrompt, userPrompt, maxTokens, onDelta, true)
 		}
@@ -196,12 +218,7 @@ func (r *Router) streamVLLM(
 	maxTokens int,
 	onDelta func(string),
 ) (CompletionResult, error) {
-	apiKey := ""
-	if model.APIKeyPath != "" {
-		if b, err := os.ReadFile(model.APIKeyPath); err == nil {
-			apiKey = strings.TrimSpace(string(b))
-		}
-	}
+	apiKey := resolveConfiguredSecret(model.APIKeyEnv, model.APIKeyPath)
 	res, _, err := r.streamOpenAICompat(ctx, model, model.BaseURL, apiKey, nil, systemPrompt, userPrompt, maxTokens, onDelta, false)
 	res.CostUSD = 0
 	return res, err
@@ -486,7 +503,10 @@ func (r *Router) streamOpenCodeZen(
 
 	agent := strings.TrimSpace(os.Getenv("COUNCIL_OPENCODE_AGENT"))
 	if agent == "" {
-		agent = "audit"
+		agent = "council"
+	}
+	if !validOpenCodeAgentRe.MatchString(agent) {
+		return CompletionResult{}, fmt.Errorf("invalid COUNCIL_OPENCODE_AGENT %q", agent)
 	}
 	cmd := exec.CommandContext(
 		reqCtx,
@@ -496,6 +516,7 @@ func (r *Router) streamOpenCodeZen(
 		"--format", "json",
 		"--model", model.ID,
 		"--auto",
+		"--",
 		combined,
 	)
 	cmd.Dir = "/tmp"

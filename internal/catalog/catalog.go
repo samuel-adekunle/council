@@ -2,17 +2,24 @@ package catalog
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 )
+
+//go:embed default_pricing.json
+var embeddedDefaultPricingJSON []byte
+
+var validEnvVarRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 const (
 	DefaultOpenRouterBaseURL = "https://openrouter.ai/api/v1"
@@ -33,6 +40,7 @@ type ModelSpec struct {
 	Online        bool           `json:"online"`
 	BaseURL       string         `json:"-"`
 	APIKeyPath    string         `json:"-"`
+	APIKeyEnv     string         `json:"-"`
 	ExtraBody     map[string]any `json:"-"`
 	AzurePinned   bool           `json:"azure_pinned,omitempty"`
 	PricingFamily string         `json:"-"`
@@ -282,11 +290,36 @@ func hasAzurePin(extra map[string]any) bool {
 	return false
 }
 
-func extractFileRef(s string) string {
+func parseSecretRef(s string) (path string, envName string) {
+	s = strings.TrimSpace(s)
 	if strings.HasPrefix(s, "{file:") && strings.HasSuffix(s, "}") {
-		return strings.TrimSuffix(strings.TrimPrefix(s, "{file:"), "}")
+		p := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "{file:"), "}"))
+		return p, ""
 	}
-	return ""
+	if strings.HasPrefix(s, "{env:") && strings.HasSuffix(s, "}") {
+		name := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "{env:"), "}"))
+		if validEnvVarRe.MatchString(name) {
+			return "", name
+		}
+	}
+	return "", ""
+}
+
+func parseEmbeddedDefaultPricing() *pricingFile {
+	var pf pricingFile
+	if err := json.Unmarshal(embeddedDefaultPricingJSON, &pf); err != nil {
+		return &pricingFile{
+			Exact:  map[string]json.RawMessage{},
+			Models: map[string]pricingModelDef{},
+		}
+	}
+	if pf.Exact == nil {
+		pf.Exact = map[string]json.RawMessage{}
+	}
+	if pf.Models == nil {
+		pf.Models = map[string]pricingModelDef{}
+	}
+	return &pf
 }
 
 func (l *Loader) loadPricing() (*pricingFile, error) {
@@ -303,15 +336,12 @@ func (l *Loader) loadPricing() (*pricingFile, error) {
 		}
 		if errors.Is(err, os.ErrNotExist) {
 			l.pricingWarnOnce.Do(func() {
-				fmt.Fprintf(os.Stderr, "catalog: warning: default pricing file %q not found; model prices will default to $0 (set COUNCIL_PRICING_PATH to override)\n", l.PricingPath)
+				fmt.Fprintf(os.Stderr, "catalog: warning: default pricing file %q not found; using embedded fallback rates (set COUNCIL_PRICING_PATH to override)\n", l.PricingPath)
 			})
 		} else {
-			fmt.Fprintf(os.Stderr, "catalog: warning: failed to read pricing file %q: %v; model prices will default to $0\n", l.PricingPath, err)
+			fmt.Fprintf(os.Stderr, "catalog: warning: failed to read pricing file %q: %v; using embedded fallback rates\n", l.PricingPath, err)
 		}
-		return &pricingFile{
-			Exact:  map[string]json.RawMessage{},
-			Models: map[string]pricingModelDef{},
-		}, nil
+		return parseEmbeddedDefaultPricing(), nil
 	}
 
 	l.pricingMu.Lock()
@@ -472,11 +502,14 @@ func (l *Loader) EstimateCostUSD(modelID string, inputTokens, cachedTokens, outp
 		float64(outputTokens)*entry.Output) / 1_000_000.0
 }
 
-func humanLabel(pf *pricingFile, family, fallback string) string {
+func humanLabel(pf *pricingFile, family, configuredName, fallback string) string {
 	if pf != nil && family != "" {
 		if def, ok := pf.Models[family]; ok && def.Label != "" {
 			return def.Label
 		}
+	}
+	if name := strings.TrimSpace(configuredName); name != "" {
+		return name
 	}
 	parts := strings.Split(fallback, "/")
 	return parts[len(parts)-1]
@@ -510,7 +543,7 @@ func (l *Loader) ReadGeminiKey() (string, error) {
 	return k, nil
 }
 
-func (l *Loader) probeVLLM(ctx context.Context, baseURL, keyPath string) bool {
+func (l *Loader) probeVLLM(ctx context.Context, baseURL, keyPath, keyEnv string) bool {
 	if baseURL == "" {
 		return false
 	}
@@ -528,12 +561,17 @@ func (l *Loader) probeVLLM(ctx context.Context, baseURL, keyPath string) bool {
 	if err != nil {
 		return false
 	}
-	if keyPath != "" {
+	tok := ""
+	if keyEnv != "" {
+		tok = strings.TrimSpace(os.Getenv(keyEnv))
+	}
+	if tok == "" && keyPath != "" {
 		if b, err := os.ReadFile(keyPath); err == nil {
-			if tok := strings.TrimSpace(string(b)); tok != "" {
-				req.Header.Set("Authorization", "Bearer "+tok)
-			}
+			tok = strings.TrimSpace(string(b))
 		}
+	}
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	online := false
 	resp, err := l.probeClient.Do(req)
@@ -577,6 +615,7 @@ func (l *Loader) Load(ctx context.Context, probeVLLM bool) (*CatalogResponse, er
 		if prov.Settings.BaseURL != "" {
 			orBase = strings.TrimRight(prov.Settings.BaseURL, "/")
 		}
+		orKeyPath, orKeyEnv := parseSecretRef(prov.Settings.APIKey)
 		ids := make([]string, 0, len(prov.Models))
 		for mid, m := range prov.Models {
 			if !m.Disabled {
@@ -611,12 +650,14 @@ func (l *Loader) Load(ctx context.Context, probeVLLM bool) (*CatalogResponse, er
 				ID:            fullID,
 				Provider:      "openrouter",
 				UpstreamID:    mid,
-				Label:         humanLabel(pf, fam, mid),
+				Label:         humanLabel(pf, fam, m.Name, mid),
 				Vendor:        vendor,
 				Privacy:       "strict-zdr",
 				PrivacyNote:   note,
 				Online:        true,
 				BaseURL:       orBase,
+				APIKeyPath:    orKeyPath,
+				APIKeyEnv:     orKeyEnv,
 				ExtraBody:     merged,
 				AzurePinned:   azurePinned,
 				PricingFamily: fam,
@@ -640,17 +681,22 @@ func (l *Loader) Load(ctx context.Context, probeVLLM bool) (*CatalogResponse, er
 		}
 		sort.Strings(ids)
 		for _, mid := range ids {
+			m := prov.Models[mid]
 			fullID := "opencode/" + mid
 			fam := resolvePricingFamily(pf, fullID, dayISO)
 			note := "OpenCode Zen 0-day ZDR free endpoint"
 			if mid == "mimo-v2.6-flash-free" {
 				note = "ZDR by omission from privacy exceptions"
 			}
+			label := humanLabel(pf, fam, m.Name, mid)
+			if !strings.HasSuffix(strings.ToLower(label), "(free)") {
+				label += " (Free)"
+			}
 			models = append(models, ModelSpec{
 				ID:            fullID,
 				Provider:      "opencode",
 				UpstreamID:    mid,
-				Label:         humanLabel(pf, fam, mid) + " (Free)",
+				Label:         label,
 				Vendor:        "opencode-zen",
 				Privacy:       "zen-zdr",
 				PrivacyNote:   note,
@@ -701,10 +747,10 @@ func (l *Loader) Load(ctx context.Context, probeVLLM bool) (*CatalogResponse, er
 	// 4. Local / ephemeral vLLM models
 	if prov, ok := cfg.Providers["vllm"]; ok {
 		baseURL := strings.TrimRight(prov.Settings.BaseURL, "/")
-		keyPath := extractFileRef(prov.Settings.APIKey)
+		keyPath, keyEnv := parseSecretRef(prov.Settings.APIKey)
 		online := false
 		if probeVLLM {
-			online = l.probeVLLM(ctx, baseURL, keyPath)
+			online = l.probeVLLM(ctx, baseURL, keyPath, keyEnv)
 		}
 		ids := make([]string, 0, len(prov.Models))
 		for mid, m := range prov.Models {
@@ -733,6 +779,7 @@ func (l *Loader) Load(ctx context.Context, probeVLLM bool) (*CatalogResponse, er
 				Online:      online,
 				BaseURL:     baseURL,
 				APIKeyPath:  keyPath,
+				APIKeyEnv:   keyEnv,
 			})
 		}
 	}
@@ -818,10 +865,14 @@ func filterPresets(presets []Preset, present map[string]bool) []Preset {
 		if !present[chair] {
 			chair = avail[0]
 		}
+		desc := p.Description
+		if len(avail) < len(p.Models) {
+			desc = fmt.Sprintf("Subset of %s (%d/%d available).", p.Name, len(avail), len(p.Models))
+		}
 		out = append(out, Preset{
 			ID:          p.ID,
 			Name:        p.Name,
-			Description: p.Description,
+			Description: desc,
 			Models:      avail,
 			ChairModel:  chair,
 		})

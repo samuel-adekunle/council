@@ -36,12 +36,12 @@
     }
   },
   "agents": {
-    "audit": {
-      "permissions": {
-        "read": "deny",
-        "write": "deny",
-        "bash": "deny"
-      }
+    "council": {
+      "description": "Zero-tool debate panelist agent (all tools denied).",
+      "mode": "primary",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" }
+      ]
     }
   }
 }

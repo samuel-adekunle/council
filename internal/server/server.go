@@ -12,6 +12,7 @@ import (
 	"log"
 	"math"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -148,7 +149,55 @@ func New(mgr *engine.Manager) *Server {
 	return s
 }
 
+func splitRequestHost(rawHost string) (string, string, bool) {
+	rawHost = strings.TrimSpace(rawHost)
+	if rawHost == "" || strings.ContainsAny(rawHost, "@/?#\\ \t\r\n") {
+		return "", "", false
+	}
+	if h, p, err := net.SplitHostPort(rawHost); err == nil {
+		return strings.ToLower(strings.Trim(h, "[]")), p, h != ""
+	}
+	if strings.HasPrefix(rawHost, "[") && strings.HasSuffix(rawHost, "]") {
+		inner := strings.Trim(rawHost, "[]")
+		if net.ParseIP(inner) == nil {
+			return "", "", false
+		}
+		return strings.ToLower(inner), "", true
+	}
+	return strings.ToLower(rawHost), "", true
+}
+
+func (s *Server) isAllowedHost(r *http.Request) bool {
+	host, port, ok := splitRequestHost(r.Host)
+	if !ok {
+		return false
+	}
+	if _, isLoopback := loopbackOriginHosts[host]; isLoopback {
+		return true
+	}
+	for _, ao := range s.allowedOrigins {
+		if host != ao.host {
+			continue
+		}
+		if port == "" || port == ao.port {
+			return true
+		}
+	}
+	return false
+}
+
+func setSecurityHeaders(w http.ResponseWriter) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	setSecurityHeaders(w)
+	if !s.isAllowedHost(r) {
+		writeError(w, http.StatusForbidden, "forbidden host header")
+		return
+	}
 	s.mux.ServeHTTP(w, r)
 }
 

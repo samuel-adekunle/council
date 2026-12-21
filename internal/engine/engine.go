@@ -352,6 +352,10 @@ func (m *Manager) RequestPause(id string) error {
 		ctrl.mu.Unlock()
 		return fmt.Errorf("debate is already synthesizing")
 	}
+	if ctrl.waitingPaused {
+		ctrl.mu.Unlock()
+		return fmt.Errorf("debate is already paused")
+	}
 	ctrl.pauseReq = true
 	ctrl.mu.Unlock()
 	m.broadcast(id, SSEEvent{Type: "pause_requested", Data: map[string]any{"debate_id": id}})
@@ -400,14 +404,6 @@ func (m *Manager) NextRound(id, interjection string) error {
 		m.releaseReserved(id, ctrl)
 		return fmt.Errorf("debate was cancelled")
 	}
-	if interjection != "" {
-		ij, err := m.Store.AddInterjection(id, df.Debate.CurrentRound, interjection)
-		if err != nil {
-			m.releaseReserved(id, ctrl)
-			return err
-		}
-		m.broadcast(id, SSEEvent{Type: "interjection_added", Data: ij})
-	}
 	modelMap, err := m.Loader.ResolveMap(ctx)
 	if err != nil {
 		m.releaseReserved(id, ctrl)
@@ -416,6 +412,14 @@ func (m *Manager) NextRound(id, interjection string) error {
 	if ctx.Err() != nil {
 		m.releaseReserved(id, ctrl)
 		return fmt.Errorf("debate was cancelled")
+	}
+	if interjection != "" {
+		ij, err := m.Store.AddInterjection(id, df.Debate.CurrentRound, interjection)
+		if err != nil {
+			m.releaseReserved(id, ctrl)
+			return err
+		}
+		m.broadcast(id, SSEEvent{Type: "interjection_added", Data: ij})
 	}
 	df.Debate.Status = "running"
 	_ = m.Store.UpdateDebateState(df.Debate)
@@ -481,6 +485,11 @@ func (m *Manager) SynthesizeNow(id string) error {
 		m.releaseReserved(id, ctrl)
 		return fmt.Errorf("debate was cancelled")
 	}
+	chairSpec, ok := modelMap[df.Debate.ChairModel]
+	if !ok {
+		m.releaseReserved(id, ctrl)
+		return fmt.Errorf("unknown or disabled chair model: %s", df.Debate.ChairModel)
+	}
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -488,7 +497,7 @@ func (m *Manager) SynthesizeNow(id string) error {
 		allTurns, ijs := m.loadHistory(id)
 		lastVotes, _ := latestRoundVotes(allTurns, df.Debate.CurrentRound)
 		summary := protocol.EvaluateConsensus(lastVotes, df.Debate.Threshold)
-		m.runChairSynthesis(ctx, &df.Debate, modelMap[df.Debate.ChairModel], allTurns, ijs, summary, "chair_manual")
+		m.runChairSynthesis(ctx, &df.Debate, chairSpec, allTurns, ijs, summary, "chair_manual")
 	}()
 	return nil
 }
@@ -496,24 +505,34 @@ func (m *Manager) SynthesizeNow(id string) error {
 // Cancel stops an active debate or marks a paused debate cancelled.
 func (m *Manager) Cancel(id string) error {
 	m.mu.Lock()
-	ctrl, ok := m.active[id]
-	m.mu.Unlock()
-	if ok {
+	if ctrl, ok := m.active[id]; ok {
+		m.mu.Unlock()
 		ctrl.cancel()
 		return nil
 	}
+	m.mu.Unlock()
+
 	df, err := m.Store.GetDebateFull(id)
 	if err != nil {
 		return err
 	}
-	if df.Debate.Status == "paused" {
-		df.Debate.Status = "cancelled"
-		df.Debate.StopReason = "cancelled"
-		if err := m.Store.UpdateDebateState(df.Debate); err != nil {
-			return err
-		}
-		m.broadcast(id, SSEEvent{Type: "debate_status", Data: df.Debate})
+	if df.Debate.Status != "paused" {
+		return nil
 	}
+	m.mu.Lock()
+	if ctrl, ok := m.active[id]; ok {
+		m.mu.Unlock()
+		ctrl.cancel()
+		return nil
+	}
+	df.Debate.Status = "cancelled"
+	df.Debate.StopReason = "cancelled"
+	err = m.Store.UpdateDebateState(df.Debate)
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	m.broadcast(id, SSEEvent{Type: "debate_status", Data: df.Debate})
 	return nil
 }
 
@@ -601,6 +620,35 @@ func latestRoundVotes(all []protocol.PriorTurn, round int) ([]protocol.ParsedVot
 	return votes, nonErrored
 }
 
+func (m *Manager) failMissingChair(d *store.Debate, stopReason string) {
+	d.StopReason = stopReason
+	d.ChairError = fmt.Sprintf("chair model %q is no longer available in catalog", d.ChairModel)
+	d.Status = "completed"
+	_ = m.Store.UpdateDebateState(*d)
+	m.broadcast(d.ID, SSEEvent{Type: "debate_complete", Data: d})
+}
+
+func (m *Manager) triggerChairSynthesis(
+	ctx context.Context,
+	ctrl *activeControl,
+	d *store.Debate,
+	modelMap map[string]catalog.ModelSpec,
+	allTurns []protocol.PriorTurn,
+	ijs []protocol.Interjection,
+	summary protocol.ConsensusSummary,
+	stopReason string,
+) {
+	ctrl.mu.Lock()
+	ctrl.isSynthesizing = true
+	ctrl.mu.Unlock()
+	chairSpec, ok := modelMap[d.ChairModel]
+	if !ok {
+		m.failMissingChair(d, stopReason)
+		return
+	}
+	m.runChairSynthesis(ctx, d, chairSpec, allTurns, ijs, summary, stopReason)
+}
+
 func (m *Manager) runDebateLoop(ctx context.Context, ctrl *activeControl, d store.Debate, modelMap map[string]catalog.ModelSpec) {
 	startRound := d.CurrentRound + 1
 	if startRound < 1 {
@@ -620,10 +668,7 @@ func (m *Manager) runDebateLoop(ctx context.Context, ctrl *activeControl, d stor
 		allTurns, ijs := m.loadHistory(d.ID)
 		lastVotes, _ := latestRoundVotes(allTurns, d.CurrentRound)
 		summary := protocol.EvaluateConsensus(lastVotes, d.Threshold)
-		ctrl.mu.Lock()
-		ctrl.isSynthesizing = true
-		ctrl.mu.Unlock()
-		m.runChairSynthesis(ctx, &d, modelMap[d.ChairModel], allTurns, ijs, summary, "max_rounds")
+		m.triggerChairSynthesis(ctx, ctrl, &d, modelMap, allTurns, ijs, summary, "max_rounds")
 		return
 	}
 
@@ -705,31 +750,19 @@ func (m *Manager) runDebateLoop(ctx context.Context, ctrl *activeControl, d stor
 
 		// Require quorum (>= 2 non-errored turns) and errored turns in denominator before consensus.
 		if round >= 2 && nonErrored >= 2 && summary.Reached {
-			ctrl.mu.Lock()
-			ctrl.isSynthesizing = true
-			ctrl.mu.Unlock()
-			m.runChairSynthesis(ctx, &d, modelMap[d.ChairModel], allTurns, ijs, summary, "consensus")
+			m.triggerChairSynthesis(ctx, ctrl, &d, modelMap, allTurns, ijs, summary, "consensus")
 			return
 		}
 		if synthNow {
-			ctrl.mu.Lock()
-			ctrl.isSynthesizing = true
-			ctrl.mu.Unlock()
-			m.runChairSynthesis(ctx, &d, modelMap[d.ChairModel], allTurns, ijs, summary, "chair_manual")
+			m.triggerChairSynthesis(ctx, ctrl, &d, modelMap, allTurns, ijs, summary, "chair_manual")
 			return
 		}
 		if d.TotalCostUSD >= d.BudgetUSD {
-			ctrl.mu.Lock()
-			ctrl.isSynthesizing = true
-			ctrl.mu.Unlock()
-			m.runChairSynthesis(ctx, &d, modelMap[d.ChairModel], allTurns, ijs, summary, "budget_cap")
+			m.triggerChairSynthesis(ctx, ctrl, &d, modelMap, allTurns, ijs, summary, "budget_cap")
 			return
 		}
 		if round >= d.MaxRounds {
-			ctrl.mu.Lock()
-			ctrl.isSynthesizing = true
-			ctrl.mu.Unlock()
-			m.runChairSynthesis(ctx, &d, modelMap[d.ChairModel], allTurns, ijs, summary, "max_rounds")
+			m.triggerChairSynthesis(ctx, ctrl, &d, modelMap, allTurns, ijs, summary, "max_rounds")
 			return
 		}
 
@@ -760,10 +793,7 @@ func (m *Manager) runDebateLoop(ctx context.Context, ctrl *activeControl, d stor
 				}
 				if act.synthesize {
 					allTurns, ijs = m.loadHistory(d.ID)
-					ctrl.mu.Lock()
-					ctrl.isSynthesizing = true
-					ctrl.mu.Unlock()
-					m.runChairSynthesis(ctx, &d, modelMap[d.ChairModel], allTurns, ijs, summary, "chair_manual")
+					m.triggerChairSynthesis(ctx, ctrl, &d, modelMap, allTurns, ijs, summary, "chair_manual")
 					return
 				}
 				d.Status = "running"
@@ -790,8 +820,30 @@ func (m *Manager) executeRound(
 		wg.Add(1)
 		go func(idx int, mid string) {
 			defer wg.Done()
-			spec := modelMap[mid]
 			label := protocol.PanelistLabel(idx)
+			spec, ok := modelMap[mid]
+			if !ok {
+				turn := store.Turn{
+					DebateID:           d.ID,
+					Round:              round,
+					PanelistIndex:      idx,
+					PanelistLabel:      label,
+					ModelID:            mid,
+					ModelLabel:         mid,
+					Error:              fmt.Sprintf("model %q is no longer available in catalog", mid),
+					Vote:               "DISSENT",
+					BlockingObjections: []string{"Model unavailable"},
+					CreatedAt:          time.Now().UTC().Format(time.RFC3339),
+				}
+				if ctx.Err() == nil {
+					if saved, serr := m.Store.SaveTurn(turn); serr == nil {
+						turn = saved
+					}
+					m.broadcast(d.ID, SSEEvent{Type: "turn_complete", Data: turn})
+				}
+				results[idx] = turn
+				return
+			}
 
 			var sysPrompt, usrPrompt string
 			if round == 1 {

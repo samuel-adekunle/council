@@ -448,3 +448,79 @@ func TestStripJSONCTrailingCommasAndUnsortedSchedulesAndCache(t *testing.T) {
 		t.Fatalf("expected earliest family before all effective dates, got %q", got)
 	}
 }
+
+func TestEmbeddedFallbackSecretRefsNameFallbackAndSubsetPreset(t *testing.T) {
+	dir := t.TempDir()
+	ocPath := filepath.Join(dir, "opencode.jsonc")
+	missingPricing := filepath.Join(dir, "missing.json")
+	ocContent := `{
+  "providers": {
+    "openrouter": {
+      "settings": { "apiKey": "{env:MY_OR_KEY}" },
+      "models": {
+        "acme/custom-model": { "name": "Custom OR Model" },
+        "mistralai/mistral-5-flash": { "name": "Mistral Override" }
+      }
+    },
+    "opencode": {
+      "models": {
+        "deepseek-v4.1-flash-free": { "name": "DeepSeek V4.1 Flash (Free)" }
+      }
+    },
+    "vllm": {
+      "settings": { "baseURL": "http://127.0.0.1:1/v1", "apiKey": "{env:BAD-VAR}" },
+      "models": {
+        "local-m": { "name": "Local M" }
+      }
+    }
+  }
+}`
+	if err := os.WriteFile(ocPath, []byte(ocContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GEMINI_API_KEY", "dummy-key")
+	loader := &Loader{
+		OpenCodeConfigPath: ocPath,
+		PricingPath:        missingPricing,
+		GeminiKeyPath:      filepath.Join(dir, "missing-key"),
+		probeCache:         map[string]probeResult{},
+	}
+	cat, err := loader.Load(context.Background(), false)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	byID := map[string]ModelSpec{}
+	for _, m := range cat.Models {
+		byID[m.ID] = m
+	}
+	if byID["gemini/gemini-4-neon"].InputPer1M != 3.0 || byID["gemini/gemini-4-neon"].OutputPer1M != 15.0 {
+		t.Fatalf("expected embedded Gemini 4 Neon pricing, got %+v", byID["gemini/gemini-4-neon"])
+	}
+	if byID["openrouter/acme/custom-model"].Label != "Custom OR Model" {
+		t.Fatalf("expected m.Name fallback label, got %q", byID["openrouter/acme/custom-model"].Label)
+	}
+	if byID["openrouter/acme/custom-model"].APIKeyEnv != "MY_OR_KEY" {
+		t.Fatalf("expected APIKeyEnv=MY_OR_KEY, got %q", byID["openrouter/acme/custom-model"].APIKeyEnv)
+	}
+	if byID["openrouter/mistralai/mistral-5-flash"].Label != "Mistral 5 Flash" {
+		t.Fatalf("expected pricing label for mistral, got %q", byID["openrouter/mistralai/mistral-5-flash"].Label)
+	}
+	if byID["opencode/deepseek-v4.1-flash-free"].Label != "DeepSeek V4.1 Flash (Free)" {
+		t.Fatalf("unexpected duplicate free suffix: %q", byID["opencode/deepseek-v4.1-flash-free"].Label)
+	}
+	if byID["vllm/local-m"].APIKeyEnv != "" || byID["vllm/local-m"].APIKeyPath != "" {
+		t.Fatalf("expected invalid env ref ignored, got %+v", byID["vllm/local-m"])
+	}
+	foundSubset := false
+	for _, p := range cat.Presets {
+		if p.ID == "cheap-fast" {
+			foundSubset = true
+			if !strings.Contains(p.Description, "2/4 available") {
+				t.Fatalf("expected subset preset description, got %q", p.Description)
+			}
+		}
+	}
+	if !foundSubset {
+		t.Fatalf("expected cheap-fast subset preset present")
+	}
+}

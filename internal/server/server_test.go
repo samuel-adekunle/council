@@ -408,4 +408,34 @@ func TestCSRFContentTypeBoundsFaviconAndChairErrorExport(t *testing.T) {
 	if !strings.Contains(md, "stream reset") || !strings.Contains(md, "Partial text.") {
 		t.Fatalf("expected ExportMarkdown to contain both chair_error and partial verdict, got:\n%s", md)
 	}
+
+	// 6. DNS-rebinding Host allowlist + security headers across all routes
+	for _, p := range []string{"/health", "/api/debates", "/api/models"} {
+		badReq, _ := http.NewRequest(http.MethodGet, ts.URL+p, nil)
+		badReq.Host = "evil.example:8789"
+		badResp, err := http.DefaultClient.Do(badReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = badResp.Body.Close()
+		if badResp.StatusCode != http.StatusForbidden {
+			t.Fatalf("GET %s with evil Host expected 403, got %d", p, badResp.StatusCode)
+		}
+		if badResp.Header.Get("X-Content-Type-Options") != "nosniff" ||
+			badResp.Header.Get("X-Frame-Options") != "DENY" ||
+			badResp.Header.Get("Referrer-Policy") != "no-referrer" {
+			t.Fatalf("missing security headers on 403 response for %s: %v", p, badResp.Header)
+		}
+	}
+	hResp, err := http.Get(ts.URL + "/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = hResp.Body.Close()
+	if hResp.StatusCode != http.StatusOK ||
+		hResp.Header.Get("X-Content-Type-Options") != "nosniff" ||
+		hResp.Header.Get("X-Frame-Options") != "DENY" ||
+		hResp.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("missing security headers on /health: status=%d headers=%v", hResp.StatusCode, hResp.Header)
+	}
 }

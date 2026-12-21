@@ -129,4 +129,70 @@ echo '{"type":"error","error":{"message":"rate limited"}}'
 	if err == nil || !strings.Contains(err.Error(), "rate limited") || res.Text != "partial" {
 		t.Fatalf("expected partial text + JSON error, got res=%+v err=%v", res, err)
 	}
+
+	// 5. Default agent is "council", "--" precedes prompt, and invalid agent is rejected.
+	argsFile := filepath.Join(binDir, "args.txt")
+	writeFake(`printf '%s\n' "$@" > "` + argsFile + `"
+echo '{"type":"text","part":{"text":"ok"}}'`)
+	t.Setenv("COUNCIL_OPENCODE_AGENT", "")
+	if _, err := router.streamOpenCodeZen(context.Background(), model, "-leading-flag", "usr", nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	argsRaw, _ := os.ReadFile(argsFile)
+	argsText := string(argsRaw)
+	if !strings.Contains(argsText, "--agent\ncouncil\n") {
+		t.Fatalf("expected default agent council, got:\n%s", argsText)
+	}
+	if !strings.Contains(argsText, "--auto\n--\n-leading-flag") {
+		t.Fatalf("expected -- separator before prompt, got:\n%s", argsText)
+	}
+	t.Setenv("COUNCIL_OPENCODE_AGENT", "--bad-flag")
+	if _, err := router.streamOpenCodeZen(context.Background(), model, "sys", "usr", nil); err == nil {
+		t.Fatalf("expected invalid COUNCIL_OPENCODE_AGENT to fail")
+	}
+}
+
+func TestRefererRejectsUserinfoAndSecretRefs(t *testing.T) {
+	t.Setenv("COUNCIL_REFERER", "https://user:pass@evil.example.com/")
+	if got := resolveOpenRouterReferer(); got != "https://github.com/samuel-adekunle/council" {
+		t.Fatalf("expected fallback for referer with userinfo, got %q", got)
+	}
+	t.Setenv("COUNCIL_REFERER", "https://council.example.com")
+	if got := resolveOpenRouterReferer(); got != "https://council.example.com" {
+		t.Fatalf("expected valid referer preserved, got %q", got)
+	}
+
+	keyFile := filepath.Join(t.TempDir(), "or.key")
+	if err := os.WriteFile(keyFile, []byte("file-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_CUSTOM_KEY", "env-secret")
+	router := NewRouter(&catalog.Loader{})
+	if got, err := router.getOpenRouterKey(context.Background(), catalog.ModelSpec{APIKeyEnv: "TEST_CUSTOM_KEY"}, false); err != nil || got != "env-secret" {
+		t.Fatalf("expected env-secret, got %q err=%v", got, err)
+	}
+	if got, err := router.getOpenRouterKey(context.Background(), catalog.ModelSpec{APIKeyPath: keyFile}, false); err != nil || got != "file-secret" {
+		t.Fatalf("expected file-secret, got %q err=%v", got, err)
+	}
+
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	if _, err := router.streamVLLM(context.Background(), catalog.ModelSpec{
+		ID:         "vllm/test",
+		Provider:   "vllm",
+		UpstreamID: "test",
+		BaseURL:    srv.URL,
+		APIKeyEnv:  "TEST_CUSTOM_KEY",
+	}, "s", "u", 32, nil); err != nil {
+		t.Fatal(err)
+	}
+	if gotAuth != "Bearer env-secret" {
+		t.Fatalf("expected Bearer env-secret on vLLM request, got %q", gotAuth)
+	}
 }

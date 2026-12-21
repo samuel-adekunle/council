@@ -10,18 +10,19 @@ Single-binary Go web application for multi-LLM structured debate and consensus.
 
 ## Configuration
 Copy the example configs in `config/` as starting points:
-- `config/opencode.example.jsonc`: sample provider/model configuration (including a minimal read-only `agents.audit` definition for OpenCode Zen).
-- `config/pricing.example.json`: sample effective-dated pricing catalog.
+- `config/opencode.example.jsonc`: sample provider/model configuration (including the zero-tool `agents.council` V2 permissions array for OpenCode Zen).
+- `config/pricing.example.json`: sample effective-dated pricing catalog (also embedded as the fallback when `./pricing.json` is absent and `COUNCIL_PRICING_PATH` is unset).
 
 Environment variables:
-- `COUNCIL_ALLOWED_ORIGINS`: comma-separated `https://host[:port]` origins allowed on mutating `POST`/`DELETE` requests (loopback `127.0.0.1`, `localhost`, `::1` are always allowed).
+- `COUNCIL_ALLOWED_ORIGINS`: comma-separated `https://host[:port]` origins allowed on `Host` checks and mutating `POST`/`DELETE` requests (loopback `127.0.0.1`, `localhost`, `::1` are always allowed).
 - `COUNCIL_REFERER`: optional `HTTP-Referer` sent to OpenRouter (defaults to `https://github.com/samuel-adekunle/council`).
-- `COUNCIL_PRICING_PATH`: path to a pricing JSON file (defaults to `./pricing.json`, optional when unset; errors if explicitly set and unreadable).
+- `COUNCIL_PRICING_PATH`: path to a pricing JSON file (defaults to `./pricing.json`, falling back to embedded rates when unset; errors if explicitly set and unreadable).
 - `COUNCIL_OPENCODE_CONFIG`: path to `opencode.jsonc` (defaults to `~/.config/opencode/opencode.jsonc`, optional when unset; errors if explicitly set and unreadable).
-- `COUNCIL_OPENCODE_AGENT`: OpenCode agent name used for Zen CLI calls (defaults to `audit`).
+- `COUNCIL_OPENCODE_AGENT`: OpenCode agent name used for Zen CLI calls (defaults to `council`; validated against `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`).
+- `OPENROUTER_API_KEY`: API key for OpenRouter models (also supports `{env:VAR}` / `{file:/path}` on provider `settings.apiKey` or `opencode auth export`).
 - `GEMINI_API_KEY`: enables direct Gemini API models (also read from `~/.config/gemini/api-key` if present).
 
-All mutating `POST` and `DELETE` endpoints check `Sec-Fetch-Site` (`same-origin` or `none`) and `Origin` (rejecting userinfo, paths, queries, fragments, or non-matching scheme/port). JSON `POST` bodies require `Content-Type: application/json`, `budget_usd` is capped at `(0, 50]`, and `threshold` must be in `(0, 1]`.
+All requests validate the `Host` header against loopback and `COUNCIL_ALLOWED_ORIGINS` (blocking DNS-rebinding hosts with `403`) and set `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`. All mutating `POST` and `DELETE` endpoints also check `Sec-Fetch-Site` (`same-origin` or `none`) and `Origin` (rejecting userinfo, paths, queries, fragments, or non-matching scheme/port). JSON `POST` bodies require `Content-Type: application/json`, `budget_usd` is capped at `(0, 50]`, and `threshold` must be in `(0, 1]`.
 
 ## Build & Test
 ```bash

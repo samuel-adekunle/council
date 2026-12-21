@@ -382,3 +382,109 @@ func TestSubscriptionDropsDeltasButPreservesLifecycleEvents(t *testing.T) {
 		t.Fatalf("expected %d events (128 deltas + 3 lifecycle), got %d", droppableQueueLimit+3, len(events))
 	}
 }
+
+func TestPauseRejectedWhenPausedAndNextRoundNoInterjectionOnResolveError(t *testing.T) {
+	models := []string{"openrouter/a/m1", "openrouter/b/m2"}
+	mgr, st := newTestManager(t, models, &fnStreamer{
+		fn: func(ctx context.Context, model catalog.ModelSpec, sys, usr string, onDelta func(string)) (providers.CompletionResult, error) {
+			return providers.CompletionResult{
+				Text: "Hold.\n```council-vote\n" + `{"stance":"Hold","vote":"DISSENT","confidence":0.8,"changed_mind":false,"agreements":[],"blocking_objections":["Open"]}` + "\n```",
+			}, nil
+		},
+	})
+	d, err := mgr.Start(StartRequest{
+		Topic:      "Pause guard test",
+		Models:     models,
+		ChairModel: models[0],
+		StepByStep: true,
+		MaxRounds:  3,
+		BudgetUSD:  1.0,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDebate(t, st, d.ID, "paused")
+	if err := mgr.RequestPause(d.ID); err == nil {
+		t.Fatalf("expected RequestPause error when already paused")
+	}
+
+	// Restart-paused debate: corrupt OpenCodeConfigPath so ResolveMap fails; interjection must NOT be stored.
+	d2, err := st.CreateDebate(store.Debate{
+		ID:           "ccl_bad_cfg",
+		Topic:        "Resolve fail test",
+		Models:       models,
+		ChairModel:   models[0],
+		Threshold:    0.75,
+		MaxRounds:    3,
+		BudgetUSD:    1.0,
+		Status:       "paused",
+		CurrentRound: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	origPath := mgr.Loader.OpenCodeConfigPath
+	mgr.Loader.OpenCodeConfigPath = filepath.Join(t.TempDir(), "broken.jsonc")
+	if err := os.WriteFile(mgr.Loader.OpenCodeConfigPath, []byte(`{invalid`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.NextRound(d2.ID, "should not persist"); err == nil {
+		t.Fatalf("expected NextRound error when ResolveMap fails")
+	}
+	df2, err := st.GetDebateFull(d2.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(df2.Interjections) != 0 {
+		t.Fatalf("expected 0 interjections after failed ResolveMap, got %+v", df2.Interjections)
+	}
+	mgr.Loader.OpenCodeConfigPath = origPath
+
+	// Missing chair model fails cleanly in SynthesizeNow.
+	d3, err := st.CreateDebate(store.Debate{
+		ID:           "ccl_missing_chair",
+		Topic:        "Missing chair",
+		Models:       models,
+		ChairModel:   "openrouter/deleted/chair",
+		Threshold:    0.75,
+		MaxRounds:    3,
+		BudgetUSD:    1.0,
+		Status:       "paused",
+		CurrentRound: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.SynthesizeNow(d3.ID); err == nil {
+		t.Fatalf("expected SynthesizeNow error for missing chair model")
+	}
+
+	// Missing panelist model inside executeRound records an errored turn instead of crashing.
+	d4, err := st.CreateDebate(store.Debate{
+		ID:           "ccl_missing_panelist",
+		Topic:        "Missing panelist",
+		Models:       []string{models[0], "openrouter/deleted/p2"},
+		ChairModel:   models[0],
+		Threshold:    0.75,
+		MaxRounds:    2,
+		BudgetUSD:    1.0,
+		Status:       "paused",
+		CurrentRound: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.NextRound(d4.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	df4 := waitDebate(t, st, d4.ID, "completed")
+	foundErr := false
+	for _, turn := range df4.Turns {
+		if turn.ModelID == "openrouter/deleted/p2" && strings.Contains(turn.Error, "no longer available") {
+			foundErr = true
+		}
+	}
+	if !foundErr {
+		t.Fatalf("expected errored turn for missing panelist, got %+v", df4.Turns)
+	}
+}
