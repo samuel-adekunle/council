@@ -459,7 +459,8 @@ func TestEmbeddedFallbackSecretRefsNameFallbackAndSubsetPreset(t *testing.T) {
       "settings": { "apiKey": "{env:MY_OR_KEY}" },
       "models": {
         "acme/custom-model": { "name": "Custom OR Model" },
-        "mistralai/mistral-5-flash": { "name": "Mistral Override" }
+        "mistralai/mistral-5-flash": { "name": "Mistral Override" },
+        "z-ai/glm-5.3-flash": { "name": "GLM 5.3 Flash" }
       }
     },
     "opencode": {
@@ -515,8 +516,11 @@ func TestEmbeddedFallbackSecretRefsNameFallbackAndSubsetPreset(t *testing.T) {
 	for _, p := range cat.Presets {
 		if p.ID == "cheap-fast" {
 			foundSubset = true
-			if !strings.Contains(p.Description, "2/4 available") {
+			if !strings.Contains(p.Description, "2/3 available") {
 				t.Fatalf("expected subset preset description, got %q", p.Description)
+			}
+			if p.ChairModel != "openrouter/z-ai/glm-5.3-flash" {
+				t.Fatalf("expected first available model as fallback chair, got %q", p.ChairModel)
 			}
 		}
 	}
