@@ -139,8 +139,8 @@ type openCodeProvider struct {
 		BaseURL string `json:"baseURL"`
 		APIKey  string `json:"apiKey"`
 	} `json:"settings"`
-	Body   map[string]any             `json:"body"`
-	Models map[string]openCodeModel   `json:"models"`
+	Body   map[string]any           `json:"body"`
+	Models map[string]openCodeModel `json:"models"`
 }
 
 type openCodeModel struct {

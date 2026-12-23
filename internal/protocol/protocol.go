@@ -22,14 +22,14 @@ type ParsedVote struct {
 
 // ConsensusSummary aggregates votes for convergence checks.
 type ConsensusSummary struct {
-	ActiveCount     int     `json:"active_count"`
-	StrictAgree     int     `json:"strict_agree"`
-	Conditional     int     `json:"conditional"`
-	Dissent         int     `json:"dissent"`
-	Malformed       int     `json:"malformed"`
-	AgreeRatio      float64 `json:"agree_ratio"`
-	Threshold       float64 `json:"threshold"`
-	Reached         bool    `json:"reached"`
+	ActiveCount     int      `json:"active_count"`
+	StrictAgree     int      `json:"strict_agree"`
+	Conditional     int      `json:"conditional"`
+	Dissent         int      `json:"dissent"`
+	Malformed       int      `json:"malformed"`
+	AgreeRatio      float64  `json:"agree_ratio"`
+	Threshold       float64  `json:"threshold"`
+	Reached         bool     `json:"reached"`
 	BlockingSummary []string `json:"blocking_summary"`
 }
 

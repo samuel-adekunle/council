@@ -306,8 +306,8 @@ func (r *Router) streamOpenAICompat(
 				} `json:"delta"`
 			} `json:"choices"`
 			Usage *struct {
-				PromptTokens        int     `json:"prompt_tokens"`
-				CompletionTokens    int     `json:"completion_tokens"`
+				PromptTokens        int      `json:"prompt_tokens"`
+				CompletionTokens    int      `json:"completion_tokens"`
 				Cost                *float64 `json:"cost"`
 				PromptTokensDetails *struct {
 					CachedTokens int `json:"cached_tokens"`

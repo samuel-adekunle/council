@@ -123,14 +123,14 @@ func TestDebateConsensusAndExport(t *testing.T) {
 			}
 			if strings.Contains(sys, "BLIND opening") {
 				return providers.CompletionResult{
-					Text: "Opening.\n```council-vote\n" + `{"stance":"Use WAL","vote":"CONDITIONAL","confidence":0.7,"changed_mind":false,"agreements":["Simple"],"blocking_objections":["Backup check"]}` + "\n```",
+					Text:         "Opening.\n```council-vote\n" + `{"stance":"Use WAL","vote":"CONDITIONAL","confidence":0.7,"changed_mind":false,"agreements":["Simple"],"blocking_objections":["Backup check"]}` + "\n```",
 					InputTokens:  50,
 					OutputTokens: 30,
 					CostUSD:      0.001,
 				}
 			}
 			return providers.CompletionResult{
-				Text: "Rebuttal.\n```council-vote\n" + `{"stance":"Use WAL with nightly backup","vote":"AGREE","confidence":0.9,"changed_mind":true,"agreements":["WAL + backup"],"blocking_objections":[]}` + "\n```",
+				Text:         "Rebuttal.\n```council-vote\n" + `{"stance":"Use WAL with nightly backup","vote":"AGREE","confidence":0.9,"changed_mind":true,"agreements":["WAL + backup"],"blocking_objections":[]}` + "\n```",
 				InputTokens:  80,
 				OutputTokens: 30,
 				CostUSD:      0.001,
