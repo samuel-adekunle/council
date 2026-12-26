@@ -857,7 +857,7 @@ func defaultPresets() []Preset {
 				"opencode-go/hy4-flash",
 				"gemini/gemini-helium",
 			},
-			ChairModel: "opencode-go/deepseek-v4.1-flash",
+			ChairModel: "gemini/gemini-helium",
 		},
 		{
 			ID:          "frontier",

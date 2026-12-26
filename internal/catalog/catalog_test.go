@@ -605,7 +605,7 @@ func TestEmbeddedFallbackSecretRefsNameFallbackAndSubsetPreset(t *testing.T) {
 		byPreset[p.ID] = p
 	}
 	everydayPreset, ok := byPreset["everyday"]
-	if !ok || len(everydayPreset.Models) != 5 || everydayPreset.ChairModel != "opencode-go/deepseek-v4.1-flash" || everydayPreset.Models[4] != "gemini/gemini-helium" {
+	if !ok || len(everydayPreset.Models) != 5 || everydayPreset.ChairModel != "gemini/gemini-helium" || everydayPreset.Models[4] != "gemini/gemini-helium" {
 		t.Fatalf("unexpected everyday preset: %+v", everydayPreset)
 	}
 	if _, ok := byPreset["fast-panel"]; ok {
