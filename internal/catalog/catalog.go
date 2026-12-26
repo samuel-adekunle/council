@@ -849,12 +849,13 @@ func defaultPresets() []Preset {
 		{
 			ID:          "go-cross-lab",
 			Name:        "Go Cross-Lab",
-			Description: "Four 0-day ZDR labs on the OpenCode Go subscription.",
+			Description: "Four 0-day ZDR OpenCode Go labs plus Gemini Helium as a fast fifth perspective.",
 			Models: []string{
 				"opencode-go/deepseek-v4.1-flash",
 				"opencode-go/kimi-k3.2-flash",
 				"opencode-go/minimax-m4",
 				"opencode-go/hy4-flash",
+				"gemini/gemini-helium",
 			},
 			ChairModel: "opencode-go/deepseek-v4.1-flash",
 		},
@@ -869,18 +870,6 @@ func defaultPresets() []Preset {
 				"opencode-go/minimax-m4",
 			},
 			ChairModel: "openrouter/anthropic/claude-sonnet-5.6",
-		},
-		{
-			ID:          "fast-panel",
-			Name:        "Fast Panel",
-			Description: "Low-latency panel across Google, Tencent, Moonshot, and MiniMax.",
-			Models: []string{
-				"gemini/gemini-helium",
-				"opencode-go/hy4-flash",
-				"opencode-go/kimi-k3.2-flash",
-				"opencode-go/minimax-m4",
-			},
-			ChairModel: "gemini/gemini-helium",
 		},
 	}
 }

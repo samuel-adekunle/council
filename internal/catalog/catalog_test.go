@@ -605,12 +605,11 @@ func TestEmbeddedFallbackSecretRefsNameFallbackAndSubsetPreset(t *testing.T) {
 		byPreset[p.ID] = p
 	}
 	goPreset, ok := byPreset["go-cross-lab"]
-	if !ok || len(goPreset.Models) != 4 || goPreset.ChairModel != "opencode-go/deepseek-v4.1-flash" {
+	if !ok || len(goPreset.Models) != 5 || goPreset.ChairModel != "opencode-go/deepseek-v4.1-flash" || goPreset.Models[4] != "gemini/gemini-helium" {
 		t.Fatalf("unexpected go-cross-lab preset: %+v", goPreset)
 	}
-	fastPreset, ok := byPreset["fast-panel"]
-	if !ok || len(fastPreset.Models) != 4 || fastPreset.ChairModel != "gemini/gemini-helium" {
-		t.Fatalf("unexpected fast-panel preset: %+v", fastPreset)
+	if _, ok := byPreset["fast-panel"]; ok {
+		t.Fatalf("fast-panel preset should be removed")
 	}
 	frontier, ok := byPreset["frontier-council"]
 	if !ok {
