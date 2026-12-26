@@ -861,12 +861,12 @@ func defaultPresets() []Preset {
 		{
 			ID:          "frontier-council",
 			Name:        "Frontier Council",
-			Description: "Heavyweight panel spanning Anthropic, Google, DeepSeek, and Moonshot.",
+			Description: "Heavyweight panel spanning Anthropic, Google, Moonshot, and MiniMax.",
 			Models: []string{
 				"openrouter/anthropic/claude-sonnet-5.6",
 				"gemini/gemini-4-neon",
-				"opencode-go/deepseek-v4.1-flash",
 				"opencode-go/kimi-k3.2-flash",
+				"opencode-go/minimax-m4",
 			},
 			ChairModel: "openrouter/anthropic/claude-sonnet-5.6",
 		},
