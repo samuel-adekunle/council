@@ -604,16 +604,16 @@ func TestEmbeddedFallbackSecretRefsNameFallbackAndSubsetPreset(t *testing.T) {
 	for _, p := range cat.Presets {
 		byPreset[p.ID] = p
 	}
-	goPreset, ok := byPreset["go-cross-lab"]
-	if !ok || len(goPreset.Models) != 5 || goPreset.ChairModel != "opencode-go/deepseek-v4.1-flash" || goPreset.Models[4] != "gemini/gemini-helium" {
-		t.Fatalf("unexpected go-cross-lab preset: %+v", goPreset)
+	everydayPreset, ok := byPreset["everyday"]
+	if !ok || len(everydayPreset.Models) != 5 || everydayPreset.ChairModel != "opencode-go/deepseek-v4.1-flash" || everydayPreset.Models[4] != "gemini/gemini-helium" {
+		t.Fatalf("unexpected everyday preset: %+v", everydayPreset)
 	}
 	if _, ok := byPreset["fast-panel"]; ok {
 		t.Fatalf("fast-panel preset should be removed")
 	}
-	frontier, ok := byPreset["frontier-council"]
+	frontier, ok := byPreset["frontier"]
 	if !ok {
-		t.Fatalf("expected frontier-council subset preset present; got %+v", cat.Presets)
+		t.Fatalf("expected frontier subset preset present; got %+v", cat.Presets)
 	}
 	if !strings.Contains(frontier.Description, "3/4 available") {
 		t.Fatalf("expected subset preset description, got %q", frontier.Description)

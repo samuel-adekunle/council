@@ -357,7 +357,7 @@ function renderModelPicker(): void {
     updateSelectedCount();
     return;
   }
-  const defaultPreset = state.presets.find((p) => p.id === "go-cross-lab") ?? state.presets[0];
+  const defaultPreset = state.presets.find((p) => p.id === "everyday") ?? state.presets[0];
   const defaultChecked = new Set(
     defaultPreset?.models || state.models.slice(0, 3).map((m) => m.id)
   );
@@ -423,7 +423,7 @@ function renderModelPicker(): void {
 function renderChairSelect(): void {
   const sel = getEl<HTMLSelectElement>("chair-select");
   sel.replaceChildren();
-  const defaultPreset = state.presets.find((p) => p.id === "go-cross-lab") ?? state.presets[0];
+  const defaultPreset = state.presets.find((p) => p.id === "everyday") ?? state.presets[0];
   const preferred = defaultPreset?.chair_model || state.models[0]?.id || "";
   for (const m of state.models) {
     const opt = document.createElement("option");

@@ -847,9 +847,9 @@ func (l *Loader) ResolveMap(ctx context.Context) (map[string]ModelSpec, error) {
 func defaultPresets() []Preset {
 	return []Preset{
 		{
-			ID:          "go-cross-lab",
-			Name:        "Go Cross-Lab",
-			Description: "Four 0-day ZDR OpenCode Go labs plus Gemini Helium as a fast fifth perspective.",
+			ID:          "everyday",
+			Name:        "Everyday",
+			Description: "Default 5-lab panel: four OpenCode Go models plus Gemini Helium.",
 			Models: []string{
 				"opencode-go/deepseek-v4.1-flash",
 				"opencode-go/kimi-k3.2-flash",
@@ -860,9 +860,9 @@ func defaultPresets() []Preset {
 			ChairModel: "opencode-go/deepseek-v4.1-flash",
 		},
 		{
-			ID:          "frontier-council",
-			Name:        "Frontier Council",
-			Description: "Heavyweight panel spanning Anthropic, Google, Moonshot, and MiniMax.",
+			ID:          "frontier",
+			Name:        "Frontier",
+			Description: "Top-tier 4-lab panel: Claude Sonnet 5.6, Gemini 4 Neon, Kimi K3.2 Flash, and MiniMax M4.",
 			Models: []string{
 				"openrouter/anthropic/claude-sonnet-5.6",
 				"gemini/gemini-4-neon",
