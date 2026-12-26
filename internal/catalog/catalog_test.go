@@ -182,6 +182,13 @@ func TestLoadPricingTokenUsageSchema(t *testing.T) {
         "openai/gpt-6.1-terra": { "disabled": false },
         "x-ai/grok-4.7": { "disabled": false }
       }
+    },
+    "opencode-go": {
+      "models": {
+        "deepseek-v4.1-flash": { "disabled": false },
+        "hy4-flash": { "disabled": false },
+        "glm-5.4": { "disabled": true }
+      }
     }
   }
 }`
@@ -192,7 +199,9 @@ func TestLoadPricingTokenUsageSchema(t *testing.T) {
   "exact": {
     "anthropic/claude-haiku-5.5": "claude-haiku-5-5",
     "openai/gpt-6.1-terra": "gpt-6.1-terra",
-    "x-ai/grok-4.7": "grok-4.7"
+    "x-ai/grok-4.7": "grok-4.7",
+    "opencode-go/deepseek-v4.1-flash": "go-deepseek-v4.1-flash",
+    "opencode-go/hy4-flash": "go-hy4-flash"
   },
   "models": {
     "claude-haiku-5-5": {
@@ -223,13 +232,22 @@ func TestLoadPricingTokenUsageSchema(t *testing.T) {
         { "effective_from": "2026-01-01", "fresh_in": 2.0, "cache_read": 0.5, "output": 6.0 }
       ]
     },
-    "gemini-4-carbon": {
-      "label": "Gemini 4 Carbon",
-      "upstream": { "provider": "opencode", "id": "gemini-4-carbon" },
+    "go-deepseek-v4.1-flash": {
+      "label": "DeepSeek V4.1 Flash (OpenCode Go)",
       "schedule": [
-        { "effective_from": "2026-01-01", "fresh_in": 2.0, "cache_read": 0.1, "output": 10.0, "note": "Promo" },
-        { "effective_from": "2026-02-01", "fresh_in": 4.0, "cache_read": 0.2, "output": 20.0, "note": "Standard" },
-        { "effective_from": "2099-01-01", "fresh_in": 8.0, "cache_read": 0.4, "output": 40.0, "note": "Future" }
+        { "effective_from": "2026-12-23", "fresh_in": 0.15, "cache_read": 0.003, "output": 0.6 }
+      ]
+    },
+    "go-hy4-flash": {
+      "label": "Tencent Hy4 Flash (OpenCode Go)",
+      "schedule": [
+        { "effective_from": "2026-12-23", "fresh_in": 0.07, "cache_read": 0.003, "output": 0.281 }
+      ]
+    },
+    "claude-sonnet-5-6": {
+      "label": "Claude Sonnet 5.6",
+      "schedule": [
+        { "effective_from": "2026-12-21", "fresh_in": 2.0, "cache_read": 0.1, "output": 10.0 }
       ]
     },
     "gemini-4-neon": {
@@ -239,18 +257,11 @@ func TestLoadPricingTokenUsageSchema(t *testing.T) {
         { "effective_from": "2026-01-01", "fresh_in": 3.0, "cache_read": 0.15, "output": 15.0 }
       ]
     },
-    "gemini-4-hydrogen": {
-      "label": "Gemini 4 Hydrogen",
-      "upstream": { "provider": "opencode", "id": "gemini-4-hydrogen" },
+    "gemini-helium": {
+      "label": "Gemini Helium",
+      "upstream": { "provider": "opencode", "id": "gemini-helium" },
       "schedule": [
         { "effective_from": "2026-01-01", "fresh_in": 1.5, "cache_read": 0.075, "output": 7.5 }
-      ]
-    },
-    "gemini-3.5-flash-lite": {
-      "label": "Gemini 3.5 Flash-Lite",
-      "upstream": { "provider": "opencode", "id": "gemini-3.5-flash-lite" },
-      "schedule": [
-        { "effective_from": "2026-01-01", "fresh_in": 0.3, "cache_read": 0.03, "output": 2.5 }
       ]
     }
   }
@@ -289,10 +300,10 @@ func TestLoadPricingTokenUsageSchema(t *testing.T) {
 		"openrouter/anthropic/claude-haiku-5.5": {0.1, 0.5},
 		"openrouter/openai/gpt-6.1-terra":       {1.0, 5.0},
 		"openrouter/x-ai/grok-4.7":              {2.0, 6.0},
-		"gemini/gemini-4-carbon":                {4.0, 20.0},
+		"opencode-go/deepseek-v4.1-flash":       {0.15, 0.6},
+		"opencode-go/hy4-flash":                 {0.07, 0.281},
 		"gemini/gemini-4-neon":                  {3.0, 15.0},
-		"gemini/gemini-4-hydrogen":              {1.5, 7.5},
-		"gemini/gemini-3.5-flash-lite":          {0.3, 2.5},
+		"gemini/gemini-helium":                  {1.5, 7.5},
 	}
 	for id, want := range wantPaid {
 		spec, ok := byID[id]
@@ -302,6 +313,23 @@ func TestLoadPricingTokenUsageSchema(t *testing.T) {
 		if spec.InputPer1M != want.in || spec.OutputPer1M != want.out {
 			t.Fatalf("%s prices got (in=%v, out=%v) want (in=%v, out=%v)", id, spec.InputPer1M, spec.OutputPer1M, want.in, want.out)
 		}
+	}
+	for _, retired := range []string{"gemini/gemini-4-carbon", "gemini/gemini-4-hydrogen", "gemini/gemini-3.5-flash-lite"} {
+		if _, ok := byID[retired]; ok {
+			t.Fatalf("retired Gemini model %q should not be in catalog", retired)
+		}
+	}
+	if _, ok := byID["opencode-go/glm-5.4"]; ok {
+		t.Fatal("disabled OpenCode Go model leaked into catalog")
+	}
+	if byID["opencode-go/deepseek-v4.1-flash"].Label != "DeepSeek V4.1 Flash" {
+		t.Fatalf("unexpected Go label: %q", byID["opencode-go/deepseek-v4.1-flash"].Label)
+	}
+	if byID["opencode-go/hy4-flash"].Label != "Hy4.1 Flash" {
+		t.Fatalf("unexpected hy4-flash label: %q", byID["opencode-go/hy4-flash"].Label)
+	}
+	if byID["opencode-go/deepseek-v4.1-flash"].Privacy != "go-zdr" {
+		t.Fatalf("unexpected Go privacy tier: %q", byID["opencode-go/deepseek-v4.1-flash"].Privacy)
 	}
 }
 
@@ -449,6 +477,49 @@ func TestStripJSONCTrailingCommasAndUnsortedSchedulesAndCache(t *testing.T) {
 	}
 }
 
+func TestGoogleCatalogFollowsOpenCodeConfig(t *testing.T) {
+	dir := t.TempDir()
+	ocPath := filepath.Join(dir, "opencode.jsonc")
+	geminiKeyPath := filepath.Join(dir, "gemini-key")
+	ocContent := `{
+  "providers": {
+    "google": {
+      "models": {
+        "gemini-4-neon": { "disabled": false },
+        "gemini-helium": { "disabled": true }
+      }
+    }
+  }
+}`
+	if err := os.WriteFile(ocPath, []byte(ocContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(geminiKeyPath, []byte("test-key-placeholder\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GEMINI_API_KEY", "")
+	loader := &Loader{
+		OpenCodeConfigPath: ocPath,
+		PricingPath:        filepath.Join(dir, "missing-pricing.json"),
+		GeminiKeyPath:      geminiKeyPath,
+		probeCache:         map[string]probeResult{},
+	}
+	cat, err := loader.Load(context.Background(), false)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, m := range cat.Models {
+		seen[m.ID] = true
+	}
+	if !seen["gemini/gemini-4-neon"] {
+		t.Fatal("expected enabled gemini-4-neon")
+	}
+	if seen["gemini/gemini-helium"] {
+		t.Fatal("disabled gemini-helium leaked into catalog")
+	}
+}
+
 func TestEmbeddedFallbackSecretRefsNameFallbackAndSubsetPreset(t *testing.T) {
 	dir := t.TempDir()
 	ocPath := filepath.Join(dir, "opencode.jsonc")
@@ -461,6 +532,14 @@ func TestEmbeddedFallbackSecretRefsNameFallbackAndSubsetPreset(t *testing.T) {
         "acme/custom-model": { "name": "Custom OR Model" },
         "mistralai/mistral-5-flash": { "name": "Mistral Override" },
         "z-ai/glm-5.3-flash": { "name": "GLM 5.3 Flash" }
+      }
+    },
+    "opencode-go": {
+      "models": {
+        "deepseek-v4.1-flash": { "disabled": false },
+        "kimi-k3.2-flash": { "disabled": false },
+        "minimax-m4": { "disabled": false },
+        "hy4-flash": { "disabled": false }
       }
     },
     "opencode": {
@@ -497,6 +576,15 @@ func TestEmbeddedFallbackSecretRefsNameFallbackAndSubsetPreset(t *testing.T) {
 	if byID["gemini/gemini-4-neon"].InputPer1M != 3.0 || byID["gemini/gemini-4-neon"].OutputPer1M != 15.0 {
 		t.Fatalf("expected embedded Gemini 4 Neon pricing, got %+v", byID["gemini/gemini-4-neon"])
 	}
+	if _, ok := byID["gemini/gemini-helium"]; !ok || byID["gemini/gemini-helium"].OutputPer1M != 7.5 {
+		t.Fatalf("expected embedded Gemini Helium pricing, got %+v", byID["gemini/gemini-helium"])
+	}
+	if _, ok := byID["gemini/gemini-4-carbon"]; ok {
+		t.Fatal("retired gemini-4-carbon should not be exposed")
+	}
+	if got := loader.EstimateCostUSD("opencode-go/deepseek-v4.1-flash", 1_000_000, 0, 1_000_000); got < 0.749999 || got > 0.750001 {
+		t.Fatalf("expected embedded Go pricing 0.75, got %v", got)
+	}
 	if byID["openrouter/acme/custom-model"].Label != "Custom OR Model" {
 		t.Fatalf("expected m.Name fallback label, got %q", byID["openrouter/acme/custom-model"].Label)
 	}
@@ -512,19 +600,26 @@ func TestEmbeddedFallbackSecretRefsNameFallbackAndSubsetPreset(t *testing.T) {
 	if byID["vllm/local-m"].APIKeyEnv != "" || byID["vllm/local-m"].APIKeyPath != "" {
 		t.Fatalf("expected invalid env ref ignored, got %+v", byID["vllm/local-m"])
 	}
-	foundSubset := false
+	byPreset := map[string]Preset{}
 	for _, p := range cat.Presets {
-		if p.ID == "cheap-fast" {
-			foundSubset = true
-			if !strings.Contains(p.Description, "2/3 available") {
-				t.Fatalf("expected subset preset description, got %q", p.Description)
-			}
-			if p.ChairModel != "openrouter/z-ai/glm-5.3-flash" {
-				t.Fatalf("expected first available model as fallback chair, got %q", p.ChairModel)
-			}
-		}
+		byPreset[p.ID] = p
 	}
-	if !foundSubset {
-		t.Fatalf("expected cheap-fast subset preset present")
+	goPreset, ok := byPreset["go-cross-lab"]
+	if !ok || len(goPreset.Models) != 4 || goPreset.ChairModel != "opencode-go/deepseek-v4.1-flash" {
+		t.Fatalf("unexpected go-cross-lab preset: %+v", goPreset)
+	}
+	fastPreset, ok := byPreset["fast-panel"]
+	if !ok || len(fastPreset.Models) != 4 || fastPreset.ChairModel != "gemini/gemini-helium" {
+		t.Fatalf("unexpected fast-panel preset: %+v", fastPreset)
+	}
+	frontier, ok := byPreset["frontier-council"]
+	if !ok {
+		t.Fatalf("expected frontier-council subset preset present; got %+v", cat.Presets)
+	}
+	if !strings.Contains(frontier.Description, "3/4 available") {
+		t.Fatalf("expected subset preset description, got %q", frontier.Description)
+	}
+	if frontier.ChairModel != "gemini/gemini-4-neon" {
+		t.Fatalf("expected first available model as fallback chair, got %q", frontier.ChairModel)
 	}
 }

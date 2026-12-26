@@ -1,6 +1,73 @@
 {
-  "exact": {},
+  "exact": {
+    "opencode-go/deepseek-v4.1-flash": "go-deepseek-v4.1-flash",
+    "opencode-go/kimi-k3.2-flash": "go-kimi-k3.2-flash",
+    "opencode-go/minimax-m4": "go-minimax-m4",
+    "opencode-go/hy4-flash": "go-hy4-flash",
+    "anthropic/claude-sonnet-5.6": "claude-sonnet-5-6",
+    "google/gemini-4-neon": "gemini-4-neon",
+    "google/gemini-helium": "gemini-helium"
+  },
   "models": {
+    "go-deepseek-v4.1-flash": {
+      "label": "DeepSeek V4.1 Flash",
+      "schedule": [
+        {
+          "effective_from": "2026-12-23",
+          "fresh_in": 0.15,
+          "cache_read": 0.003,
+          "output": 0.6,
+          "note": "OpenCode Go list rate"
+        }
+      ]
+    },
+    "go-kimi-k3.2-flash": {
+      "label": "Kimi K3.2 Flash",
+      "schedule": [
+        {
+          "effective_from": "2026-12-23",
+          "fresh_in": 0.3,
+          "cache_read": 0.006,
+          "output": 1.2,
+          "note": "OpenCode Go list rate"
+        }
+      ]
+    },
+    "go-minimax-m4": {
+      "label": "MiniMax M4",
+      "schedule": [
+        {
+          "effective_from": "2026-12-23",
+          "fresh_in": 0.8,
+          "cache_read": 0.05,
+          "output": 3.1,
+          "note": "OpenCode Go list rate"
+        }
+      ]
+    },
+    "go-hy4-flash": {
+      "label": "Hy4.1 Flash",
+      "schedule": [
+        {
+          "effective_from": "2026-12-23",
+          "fresh_in": 0.07,
+          "cache_read": 0.003,
+          "output": 0.281,
+          "note": "OpenCode Go list rate"
+        }
+      ]
+    },
+    "claude-sonnet-5-6": {
+      "label": "Claude Sonnet 5.6",
+      "schedule": [
+        {
+          "effective_from": "2026-12-21",
+          "fresh_in": 2.0,
+          "cache_read": 0.1,
+          "output": 10.0
+        }
+      ]
+    },
     "gemini-4-neon": {
       "label": "Gemini 4 Neon",
       "schedule": [
@@ -12,44 +79,14 @@
         }
       ]
     },
-    "gemini-4-carbon": {
-      "label": "Gemini 4 Carbon",
-      "schedule": [
-        {
-          "effective_from": "2026-01-01",
-          "fresh_in": 2.0,
-          "cache_read": 0.1,
-          "output": 10.0,
-          "note": "Introductory 50% promo rate through 2026-11-30"
-        },
-        {
-          "effective_from": "2026-12-01",
-          "fresh_in": 4.0,
-          "cache_read": 0.2,
-          "output": 20.0,
-          "note": "Standard paid tier"
-        }
-      ]
-    },
-    "gemini-4-hydrogen": {
-      "label": "Gemini 4 Hydrogen",
+    "gemini-helium": {
+      "label": "Gemini Helium",
       "schedule": [
         {
           "effective_from": "2026-01-01",
           "fresh_in": 1.5,
           "cache_read": 0.075,
           "output": 7.5
-        }
-      ]
-    },
-    "gemini-3.5-flash-lite": {
-      "label": "Gemini 3.5 Flash-Lite",
-      "schedule": [
-        {
-          "effective_from": "2026-01-01",
-          "fresh_in": 0.3,
-          "cache_read": 0.03,
-          "output": 2.5
         }
       ]
     },

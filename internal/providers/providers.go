@@ -65,13 +65,16 @@ type Streamer interface {
 	) (CompletionResult, error)
 }
 
-// Router dispatches completion requests to OpenRouter, Gemini API, OpenCode Zen, or vLLM.
+// Router dispatches completion requests to OpenRouter, Gemini API, OpenCode Go, OpenCode Zen, or vLLM.
 type Router struct {
 	Loader     *catalog.Loader
 	HTTPClient *http.Client
 
 	orKeyMu sync.Mutex
 	orKey   string
+
+	cliMu  sync.Mutex
+	cliSem chan struct{}
 }
 
 // NewRouter constructs a production provider router.
@@ -81,6 +84,7 @@ func NewRouter(loader *catalog.Loader) *Router {
 		HTTPClient: &http.Client{
 			Timeout: 200 * time.Second,
 		},
+		cliSem: make(chan struct{}, maxConcurrentOpenCodeCLI),
 	}
 }
 
@@ -176,8 +180,8 @@ func (r *Router) Stream(
 		res, err = r.streamOpenRouter(ctx, model, systemPrompt, userPrompt, maxTokens, onDelta)
 	case "gemini":
 		res, err = r.streamGemini(ctx, model, systemPrompt, userPrompt, maxTokens, onDelta)
-	case "opencode":
-		res, err = r.streamOpenCodeZen(ctx, model, systemPrompt, userPrompt, onDelta)
+	case "opencode", "opencode-go":
+		res, err = r.streamOpenCodeCLI(ctx, model, systemPrompt, userPrompt, onDelta)
 	case "vllm":
 		res, err = r.streamVLLM(ctx, model, systemPrompt, userPrompt, maxTokens, onDelta)
 	default:
@@ -481,9 +485,36 @@ func (r *Router) streamGemini(
 	return res, nil
 }
 
-const maxOpenCodeArgBytes = 120 * 1024
+const (
+	maxOpenCodeArgBytes      = 120 * 1024
+	maxConcurrentOpenCodeCLI = 2
+)
+
+func (r *Router) acquireOpenCodeSlot(ctx context.Context) (func(), error) {
+	r.cliMu.Lock()
+	if r.cliSem == nil {
+		r.cliSem = make(chan struct{}, maxConcurrentOpenCodeCLI)
+	}
+	sem := r.cliSem
+	r.cliMu.Unlock()
+	select {
+	case sem <- struct{}{}:
+		return func() { <-sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
 
 func (r *Router) streamOpenCodeZen(
+	ctx context.Context,
+	model catalog.ModelSpec,
+	systemPrompt, userPrompt string,
+	onDelta func(string),
+) (CompletionResult, error) {
+	return r.streamOpenCodeCLI(ctx, model, systemPrompt, userPrompt, onDelta)
+}
+
+func (r *Router) streamOpenCodeCLI(
 	ctx context.Context,
 	model catalog.ModelSpec,
 	systemPrompt, userPrompt string,
@@ -492,14 +523,12 @@ func (r *Router) streamOpenCodeZen(
 	combined := systemPrompt + "\n\n" + userPrompt
 	if len(combined) > maxOpenCodeArgBytes {
 		return CompletionResult{}, fmt.Errorf(
-			"opencode zen prompt exceeds %d byte argument limit (got %d bytes); shorten context or use a direct API model",
+			"%s prompt exceeds %d byte argument limit (got %d bytes); shorten context or use a direct API model",
+			model.Provider,
 			maxOpenCodeArgBytes,
 			len(combined),
 		)
 	}
-
-	reqCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
-	defer cancel()
 
 	agent := strings.TrimSpace(os.Getenv("COUNCIL_OPENCODE_AGENT"))
 	if agent == "" {
@@ -508,6 +537,16 @@ func (r *Router) streamOpenCodeZen(
 	if !validOpenCodeAgentRe.MatchString(agent) {
 		return CompletionResult{}, fmt.Errorf("invalid COUNCIL_OPENCODE_AGENT %q", agent)
 	}
+
+	release, err := r.acquireOpenCodeSlot(ctx)
+	if err != nil {
+		return CompletionResult{}, fmt.Errorf("wait for %s slot: %w", model.Provider, err)
+	}
+	defer release()
+
+	reqCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
+	defer cancel()
+
 	cmd := exec.CommandContext(
 		reqCtx,
 		"opencode", "run",
@@ -550,7 +589,8 @@ func (r *Router) streamOpenCodeZen(
 					Output    int `json:"output"`
 					Reasoning int `json:"reasoning"`
 					Cache     struct {
-						Read int `json:"read"`
+						Read  int `json:"read"`
+						Write int `json:"write"`
 					} `json:"cache"`
 				} `json:"tokens"`
 			} `json:"part"`
@@ -570,7 +610,7 @@ func (r *Router) streamOpenCodeZen(
 				}
 			}
 		case "step_finish":
-			res.InputTokens += ev.Part.Tokens.Input
+			res.InputTokens += ev.Part.Tokens.Input + ev.Part.Tokens.Cache.Write
 			res.OutputTokens += ev.Part.Tokens.Output + ev.Part.Tokens.Reasoning
 			res.ReasoningTokens += ev.Part.Tokens.Reasoning
 			res.CachedTokens += ev.Part.Tokens.Cache.Read
@@ -583,19 +623,26 @@ func (r *Router) streamOpenCodeZen(
 	scanErr := scanner.Err()
 	waitErr := cmd.Wait()
 	res.Text = out.String()
-	res.CostUSD = 0
+	res.CostUSD = r.openCodeCLICost(model, res)
 	if scanErr != nil {
-		return res, fmt.Errorf("opencode zen stream read failed: %w", scanErr)
+		return res, fmt.Errorf("%s stream read failed: %w", model.Provider, scanErr)
 	}
 	if waitErr != nil {
 		msg := strings.TrimSpace(stderrBuf.String())
 		if msg == "" {
 			msg = waitErr.Error()
 		}
-		return res, fmt.Errorf("opencode zen failed: %s", msg)
+		return res, fmt.Errorf("%s failed: %s", model.Provider, msg)
 	}
 	if res.Error != "" {
-		return res, fmt.Errorf("opencode zen error: %s", res.Error)
+		return res, fmt.Errorf("%s error: %s", model.Provider, res.Error)
 	}
 	return res, nil
+}
+
+func (r *Router) openCodeCLICost(model catalog.ModelSpec, res CompletionResult) float64 {
+	if model.Provider != "opencode-go" || r.Loader == nil {
+		return 0
+	}
+	return r.Loader.EstimateCostUSD(model.ID, res.InputTokens, res.CachedTokens, res.OutputTokens)
 }

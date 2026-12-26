@@ -16,6 +16,14 @@
         }
       }
     },
+    "opencode-go": {
+      "models": {
+        "deepseek-v4.1-flash": { "disabled": false },
+        "kimi-k3.2-flash": { "disabled": false },
+        "minimax-m4": { "disabled": false },
+        "hy4-flash": { "disabled": false }
+      }
+    },
     "opencode": {
       "models": {
         "deepseek-v4.1-flash-free": {

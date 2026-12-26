@@ -134,6 +134,7 @@ export function markdownToHTML(md: string | null | undefined): string {
 
 export function privacyLabel(privacy: string, online = true): string {
   if (privacy === "strict-zdr") return "Strict ZDR";
+  if (privacy === "go-zdr") return "OpenCode Go ZDR";
   if (privacy === "zen-zdr") return "Zen ZDR";
   if (privacy === "55d-log") return "55d Log";
   if (privacy === "self-hosted") return online ? "Self-Hosted" : "Offline";

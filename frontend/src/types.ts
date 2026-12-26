@@ -1,6 +1,6 @@
-export type ProviderKind = "openrouter" | "opencode" | "gemini" | "vllm";
+export type ProviderKind = "openrouter" | "opencode-go" | "opencode" | "gemini" | "vllm";
 
-export type PrivacyTier = "strict-zdr" | "zen-zdr" | "55d-log" | "self-hosted";
+export type PrivacyTier = "strict-zdr" | "go-zdr" | "zen-zdr" | "55d-log" | "self-hosted";
 
 export type DebateStatus =
   | "running"

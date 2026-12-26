@@ -428,6 +428,11 @@ textarea:focus, input:focus, select:focus {
   color: var(--ok);
 }
 
+.privacy-go-zdr {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
 .privacy-zen-zdr {
   background: var(--accent-bg);
   color: var(--accent);

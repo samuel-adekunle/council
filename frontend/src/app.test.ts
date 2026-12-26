@@ -93,6 +93,7 @@ describe("markdown helpers", () => {
 describe("privacyLabel", () => {
   it("maps every privacy tier badge accurately", () => {
     expect(privacyLabel("strict-zdr", true)).toBe("Strict ZDR");
+    expect(privacyLabel("go-zdr", true)).toBe("OpenCode Go ZDR");
     expect(privacyLabel("zen-zdr", true)).toBe("Zen ZDR");
     expect(privacyLabel("55d-log", true)).toBe("55d Log");
     expect(privacyLabel("self-hosted", true)).toBe("Self-Hosted");

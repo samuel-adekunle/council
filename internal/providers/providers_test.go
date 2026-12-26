@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/samuel-adekunle/council/internal/catalog"
 )
@@ -108,6 +109,9 @@ EOF
 	if res.InputTokens != 25 || res.CachedTokens != 300 || res.ReasoningTokens != 12 || res.OutputTokens != 57 {
 		t.Fatalf("unexpected accumulated tokens: %+v", res)
 	}
+	if res.CostUSD != 0 {
+		t.Fatalf("expected Zen CLI cost 0, got %v", res.CostUSD)
+	}
 
 	// 3. Partial text + non-zero exit must still return error.
 	writeFake(`
@@ -150,6 +154,83 @@ echo '{"type":"text","part":{"text":"ok"}}'`)
 	if _, err := router.streamOpenCodeZen(context.Background(), model, "sys", "usr", nil); err == nil {
 		t.Fatalf("expected invalid COUNCIL_OPENCODE_AGENT to fail")
 	}
+}
+
+func TestStreamOpenCodeGoCostCacheWriteAndPartialErrors(t *testing.T) {
+	binDir := t.TempDir()
+	script := filepath.Join(binDir, "opencode")
+	writeFake := func(body string) {
+		if err := os.WriteFile(script, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", binDir+":"+os.Getenv("PATH"))
+	t.Setenv("COUNCIL_OPENCODE_AGENT", "")
+
+	router := NewRouter(&catalog.Loader{PricingPath: filepath.Join(t.TempDir(), "missing.json")})
+	model := catalog.ModelSpec{
+		ID:         "opencode-go/deepseek-v4.1-flash",
+		Provider:   "opencode-go",
+		UpstreamID: "deepseek-v4.1-flash",
+	}
+
+	writeFake(`
+cat <<'EOF'
+{"type":"text","part":{"text":"hi"}}
+{"type":"step_finish","part":{"tokens":{"input":10,"output":20,"reasoning":5,"cache":{"read":100,"write":1000}}}}
+EOF
+`)
+	res, err := router.Stream(context.Background(), model, "sys", "usr", 100, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Text != "hi" || res.InputTokens != 1010 || res.CachedTokens != 100 || res.ReasoningTokens != 5 || res.OutputTokens != 25 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	want := (1010*0.15 + 100*0.003 + 25*0.6) / 1_000_000.0
+	if res.CostUSD < want-1e-9 || res.CostUSD > want+1e-9 {
+		t.Fatalf("expected Go list-rate cost %v, got %v", want, res.CostUSD)
+	}
+
+	writeFake(`
+echo '{"type":"step_finish","part":{"tokens":{"input":10,"output":5,"cache":{"write":100}}}}'
+echo 'boom' >&2
+exit 2
+`)
+	res, err = router.Stream(context.Background(), model, "sys", "usr", 100, nil)
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("expected partial failure error, got res=%+v err=%v", res, err)
+	}
+	wantPartial := (110*0.15 + 5*0.6) / 1_000_000.0
+	if res.CostUSD < wantPartial-1e-9 || res.CostUSD > wantPartial+1e-9 {
+		t.Fatalf("expected partial Go cost %v, got %v", wantPartial, res.CostUSD)
+	}
+}
+
+func TestAcquireOpenCodeSlotCapsConcurrency(t *testing.T) {
+	router := NewRouter(&catalog.Loader{})
+	release1, err := router.acquireOpenCodeSlot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	release2, err := router.acquireOpenCodeSlot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := router.acquireOpenCodeSlot(ctx); err == nil {
+		t.Fatal("expected third slot acquisition to block until release")
+	}
+	release1()
+	release2()
+	ctx2, cancel2 := context.WithTimeout(context.Background(), time.Second)
+	defer cancel2()
+	release3, err := router.acquireOpenCodeSlot(ctx2)
+	if err != nil {
+		t.Fatalf("expected slot after release, got %v", err)
+	}
+	release3()
 }
 
 func TestRefererRejectsUserinfoAndSecretRefs(t *testing.T) {

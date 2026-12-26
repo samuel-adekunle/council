@@ -3,7 +3,7 @@
 Single-binary Go web application for multi-LLM structured debate and consensus.
 
 ## Features
-- Dynamic model catalog loaded from an OpenCode config file (`COUNCIL_OPENCODE_CONFIG`, defaulting to `~/.config/opencode/opencode.jsonc`) covering strict-ZDR OpenRouter, ZDR-eligible OpenCode Zen free models, and self-hosted vLLM endpoints, plus Gemini models via the Gemini API (`google.golang.org/genai` Interactions API).
+- Dynamic model catalog loaded from an OpenCode config file (`COUNCIL_OPENCODE_CONFIG`, defaulting to `~/.config/opencode/opencode.jsonc`) covering strict-ZDR OpenRouter, 0-day ZDR OpenCode Go subscription models, ZDR-eligible OpenCode Zen free models, enabled Gemini API models from `providers.google` (defaulting to Gemini 4 Neon and Gemini Helium), and self-hosted vLLM endpoints (`google.golang.org/genai` Interactions API for Gemini). OpenCode Go and Zen panelists execute through the `opencode run --archived --agent council --format json` CLI path, so provider auth and token refresh stay inside OpenCode.
 - Privacy badge per model (`Strict ZDR`, `Zen ZDR`, `55d Log`, `Self-Hosted`).
 - Blind Round 1 opening positions, anonymized cross-examination rounds (toggleable to Named mode), strict structured `council-vote` JSON parsing, anti-sycophancy prompts, consensus threshold, max-rounds and USD budget cap, live Chair interjection, and step-by-step pause controls.
 - Parallel token-by-token SSE streaming, embedded SPA (`//go:embed`), pure-Go SQLite WAL persistence (`modernc.org/sqlite` at `~/.local/share/council/council.db`), and Markdown transcript export.

@@ -342,6 +342,7 @@ function renderModelPicker(): void {
   const container = getEl<HTMLElement>("model-picker");
   container.replaceChildren();
   const groups: ReadonlyArray<readonly [string, string]> = [
+    ["opencode-go", "OpenCode Go (0-day ZDR)"],
     ["openrouter", "OpenRouter (Strict ZDR)"],
     ["opencode", "OpenCode Zen (Free ZDR)"],
     ["gemini", "Google Gemini API (55d Retention)"],
@@ -350,14 +351,15 @@ function renderModelPicker(): void {
   if (!state.models.length) {
     const empty = document.createElement("p");
     empty.className = "muted";
-    empty.textContent = "No models loaded. Set GEMINI_API_KEY or OPENROUTER_API_KEY, copy config/opencode.example.jsonc (with opencode CLI for Zen models), or set COUNCIL_OPENCODE_CONFIG, then reload.";
+    empty.textContent =
+      "No models loaded. Set GEMINI_API_KEY or OPENROUTER_API_KEY, connect OpenCode Go/Zen, copy config/opencode.example.jsonc, or set COUNCIL_OPENCODE_CONFIG, then reload.";
     container.appendChild(empty);
     updateSelectedCount();
     return;
   }
+  const defaultPreset = state.presets.find((p) => p.id === "go-cross-lab") ?? state.presets[0];
   const defaultChecked = new Set(
-    state.presets.find((p) => p.id === "cheap-fast")?.models ||
-      state.models.slice(0, 3).map((m) => m.id)
+    defaultPreset?.models || state.models.slice(0, 3).map((m) => m.id)
   );
 
   for (const [key, heading] of groups) {
@@ -421,10 +423,8 @@ function renderModelPicker(): void {
 function renderChairSelect(): void {
   const sel = getEl<HTMLSelectElement>("chair-select");
   sel.replaceChildren();
-  const preferred =
-    state.presets.find((p) => p.id === "cheap-fast")?.chair_model ||
-    state.models[0]?.id ||
-    "";
+  const defaultPreset = state.presets.find((p) => p.id === "go-cross-lab") ?? state.presets[0];
+  const preferred = defaultPreset?.chair_model || state.models[0]?.id || "";
   for (const m of state.models) {
     const opt = document.createElement("option");
     opt.value = m.id;

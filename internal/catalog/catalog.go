@@ -28,7 +28,7 @@ const (
 // ModelSpec describes a selectable LLM panelist or chair.
 type ModelSpec struct {
 	ID            string         `json:"id"`
-	Provider      string         `json:"provider"` // openrouter | opencode | vllm | gemini
+	Provider      string         `json:"provider"` // openrouter | opencode-go | opencode | vllm | gemini
 	UpstreamID    string         `json:"upstream_id"`
 	Label         string         `json:"label"`
 	Vendor        string         `json:"vendor"`
@@ -671,7 +671,44 @@ func (l *Loader) Load(ctx context.Context, probeVLLM bool) (*CatalogResponse, er
 		}
 	}
 
-	// 2. OpenCode Zen ZDR-eligible free models
+	// 2. OpenCode Go subscription models (0-day ZDR)
+	if prov, ok := cfg.Providers["opencode-go"]; ok {
+		ids := make([]string, 0, len(prov.Models))
+		for mid, m := range prov.Models {
+			if !m.Disabled {
+				ids = append(ids, mid)
+			}
+		}
+		sort.Strings(ids)
+		for _, mid := range ids {
+			fullID := "opencode-go/" + mid
+			fam := resolvePricingFamily(pf, fullID, dayISO)
+			sched := activeSchedule(pf, fam, dayISO, 0)
+			label := strings.TrimSuffix(humanLabel(pf, fam, prov.Models[mid].Name, mid), " (OpenCode Go)")
+			if mid == "hy4-flash" {
+				label = "Hy4.1 Flash"
+			}
+			spec := ModelSpec{
+				ID:            fullID,
+				Provider:      "opencode-go",
+				UpstreamID:    mid,
+				Label:         label,
+				Vendor:        "opencode-go",
+				Privacy:       "go-zdr",
+				PrivacyNote:   "OpenCode Go 0-day ZDR (subscription)",
+				Online:        true,
+				PricingFamily: fam,
+			}
+			if sched != nil {
+				spec.InputPer1M = sched.FreshIn
+				spec.CachedPer1M = sched.CacheRead
+				spec.OutputPer1M = sched.Output
+			}
+			models = append(models, spec)
+		}
+	}
+
+	// 3. OpenCode Zen ZDR-eligible free models
 	if prov, ok := cfg.Providers["opencode"]; ok {
 		ids := make([]string, 0, len(prov.Models))
 		for mid, m := range prov.Models {
@@ -709,26 +746,27 @@ func (l *Loader) Load(ctx context.Context, probeVLLM bool) (*CatalogResponse, er
 		}
 	}
 
-	// 3. Google Gemini API models (when key is present)
+	// 4. Google Gemini API models (when key is present)
 	if l.GeminiKeyAvailable() {
-		geminiModels := []struct {
-			id    string
-			label string
-		}{
-			{"gemini-4-carbon", "Gemini 4 Carbon"},
-			{"gemini-4-neon", "Gemini 4 Neon"},
-			{"gemini-4-hydrogen", "Gemini 4 Hydrogen"},
-			{"gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"},
+		geminiIDs := []string{"gemini-4-neon", "gemini-helium"}
+		if prov, ok := cfg.Providers["google"]; ok {
+			geminiIDs = geminiIDs[:0]
+			for mid, m := range prov.Models {
+				if !m.Disabled {
+					geminiIDs = append(geminiIDs, mid)
+				}
+			}
+			sort.Strings(geminiIDs)
 		}
-		for _, gm := range geminiModels {
-			fullID := "gemini/" + gm.id
-			fam := resolvePricingFamily(pf, gm.id, dayISO)
+		for _, id := range geminiIDs {
+			fullID := "gemini/" + id
+			fam := resolvePricingFamily(pf, id, dayISO)
 			sched := activeSchedule(pf, fam, dayISO, 0)
 			spec := ModelSpec{
 				ID:            fullID,
 				Provider:      "gemini",
-				UpstreamID:    gm.id,
-				Label:         gm.label,
+				UpstreamID:    id,
+				Label:         humanLabel(pf, fam, "", id),
 				Vendor:        "google",
 				Privacy:       "55d-log",
 				PrivacyNote:   "Paid Gemini API (up to 55d abuse-monitoring retention)",
@@ -744,7 +782,7 @@ func (l *Loader) Load(ctx context.Context, probeVLLM bool) (*CatalogResponse, er
 		}
 	}
 
-	// 4. Local / ephemeral vLLM models
+	// 5. Local / ephemeral vLLM models
 	if prov, ok := cfg.Providers["vllm"]; ok {
 		baseURL := strings.TrimRight(prov.Settings.BaseURL, "/")
 		keyPath, keyEnv := parseSecretRef(prov.Settings.APIKey)
@@ -809,40 +847,40 @@ func (l *Loader) ResolveMap(ctx context.Context) (map[string]ModelSpec, error) {
 func defaultPresets() []Preset {
 	return []Preset{
 		{
-			ID:          "cheap-fast",
-			Name:        "Cheap Fast",
-			Description: "Low-cost diverse panel across Z.ai, DeepSeek, and Haiku.",
+			ID:          "go-cross-lab",
+			Name:        "Go Cross-Lab",
+			Description: "Four 0-day ZDR labs on the OpenCode Go subscription.",
 			Models: []string{
-				"openrouter/z-ai/glm-5.3-flash",
-				"opencode/deepseek-v4.1-flash-free",
-				"openrouter/anthropic/claude-haiku-5.5",
+				"opencode-go/deepseek-v4.1-flash",
+				"opencode-go/kimi-k3.2-flash",
+				"opencode-go/minimax-m4",
+				"opencode-go/hy4-flash",
 			},
-			ChairModel: "openrouter/anthropic/claude-haiku-5.5",
-		},
-		{
-			ID:          "cross-lab-zdr",
-			Name:        "Cross-Lab ZDR",
-			Description: "Five strict-ZDR labs with zero retention exceptions.",
-			Models: []string{
-				"openrouter/anthropic/claude-sonnet-5.6",
-				"openrouter/deepseek/deepseek-v4.1-flash-1214",
-				"openrouter/moonshotai/kimi-k3.1-pro",
-				"openrouter/z-ai/glm-5.4",
-				"openrouter/minimax/minimax-m4",
-			},
-			ChairModel: "openrouter/anthropic/claude-sonnet-5.6",
+			ChairModel: "opencode-go/deepseek-v4.1-flash",
 		},
 		{
 			ID:          "frontier-council",
 			Name:        "Frontier Council",
-			Description: "Heavyweight panel spanning Google, Anthropic, Moonshot, and Z.ai.",
+			Description: "Heavyweight panel spanning Anthropic, Google, DeepSeek, and Moonshot.",
 			Models: []string{
+				"openrouter/anthropic/claude-sonnet-5.6",
 				"gemini/gemini-4-neon",
-				"openrouter/anthropic/claude-opus-5.5",
-				"openrouter/moonshotai/kimi-k3.1-pro",
-				"openrouter/z-ai/glm-5.4",
+				"opencode-go/deepseek-v4.1-flash",
+				"opencode-go/kimi-k3.2-flash",
 			},
-			ChairModel: "gemini/gemini-4-neon",
+			ChairModel: "openrouter/anthropic/claude-sonnet-5.6",
+		},
+		{
+			ID:          "fast-panel",
+			Name:        "Fast Panel",
+			Description: "Low-latency panel across Google, Tencent, Moonshot, and MiniMax.",
+			Models: []string{
+				"gemini/gemini-helium",
+				"opencode-go/hy4-flash",
+				"opencode-go/kimi-k3.2-flash",
+				"opencode-go/minimax-m4",
+			},
+			ChairModel: "gemini/gemini-helium",
 		},
 	}
 }
