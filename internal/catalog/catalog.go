@@ -869,7 +869,7 @@ func defaultPresets() []Preset {
 				"opencode-go/kimi-k3.2-flash",
 				"opencode-go/minimax-m4",
 			},
-			ChairModel: "openrouter/anthropic/claude-sonnet-5.6",
+			ChairModel: "gemini/gemini-4-neon",
 		},
 	}
 }
