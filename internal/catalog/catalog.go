@@ -848,7 +848,7 @@ func defaultPresets() []Preset {
 	return []Preset{
 		{
 			ID:          "everyday",
-			Name:        "Everyday",
+			Name:        "Everyday Council",
 			Description: "Default 5-lab panel: four OpenCode Go models plus Gemini Helium.",
 			Models: []string{
 				"opencode-go/deepseek-v4.1-flash",
@@ -861,7 +861,7 @@ func defaultPresets() []Preset {
 		},
 		{
 			ID:          "frontier",
-			Name:        "Frontier",
+			Name:        "Frontier Council",
 			Description: "Top-tier 4-lab panel: Claude Sonnet 5.6, Gemini 4 Neon, Kimi K3.2 Flash, and MiniMax M4.",
 			Models: []string{
 				"openrouter/anthropic/claude-sonnet-5.6",
