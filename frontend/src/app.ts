@@ -480,7 +480,6 @@ function renderDebateList(): void {
     btn.type = "button";
     btn.className = "debate-item-title";
     btn.textContent = d.topic;
-    btn.addEventListener("click", () => openDebate(d.id));
 
     const del = document.createElement("button");
     del.type = "button";
@@ -505,6 +504,11 @@ function renderDebateList(): void {
     stats.textContent = formatDebateMetaStats(d.current_round, d.max_rounds, d.total_cost_usd);
     meta.append(status, stats);
 
+    item.addEventListener("click", (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest(".del-btn")) return;
+      openDebate(d.id);
+    });
     item.append(top, meta);
     list.appendChild(item);
   }
@@ -531,19 +535,42 @@ function showComposer(): void {
   renderDebateList();
 }
 
+function clearArenaView(): void {
+  getEl<HTMLElement>("arena-topic").textContent = "Loading debate...";
+  getEl<HTMLElement>("arena-context").hidden = true;
+  getEl<HTMLElement>("rounds-container").replaceChildren();
+  const verdictCard = getEl<HTMLElement>("verdict-card");
+  verdictCard.hidden = true;
+  getEl<HTMLElement>("verdict-body").replaceChildren();
+  getEl<HTMLElement>("verdict-error").hidden = true;
+  getEl<HTMLElement>("metric-round").textContent = "0 / 0";
+  getEl<HTMLElement>("metric-consensus").textContent = "-";
+  getEl<HTMLElement>("consensus-bar").style.width = "0%";
+  getEl<HTMLElement>("metric-cost").textContent = "-";
+  getEl<HTMLElement>("metric-tokens").textContent = "-";
+}
+
 function openDebate(id: string): void {
   closeStream();
   state.activeId = id;
+  state.activeDebate = null;
+  state.turns = [];
+  state.interjections = [];
   state.streaming.clear();
   state.chairStreamText = "";
+  state.revealNames = false;
+  hideBanner("action-error");
+  clearArenaView();
   getEl<HTMLElement>("composer-view").hidden = true;
   getEl<HTMLElement>("arena-view").hidden = false;
   renderDebateList();
 
   const es = new EventSource(`/api/debates/${encodeURIComponent(id)}/stream`);
   state.eventSource = es;
+  const isActive = (): boolean => state.activeId === id && state.eventSource === es;
 
   es.addEventListener("snapshot", (e: MessageEvent<string>) => {
+    if (!isActive()) return;
     const payload = parseSSEData<DebateFull>(e.data);
     state.streaming.clear();
     state.chairStreamText = "";
@@ -556,6 +583,7 @@ function openDebate(id: string): void {
   });
 
   es.addEventListener("debate_status", (e: MessageEvent<string>) => {
+    if (!isActive()) return;
     const debate = parseSSEData<Debate>(e.data);
     state.activeDebate = debate;
     const nextReveal = shouldRevealNames(debate);
@@ -569,6 +597,7 @@ function openDebate(id: string): void {
   });
 
   es.addEventListener("turn_start", (e: MessageEvent<string>) => {
+    if (!isActive()) return;
     const d = parseSSEData<TurnStartPayload>(e.data);
     const key = streamKey(d.round, d.panelist_index);
     state.streaming.set(key, {
@@ -584,6 +613,7 @@ function openDebate(id: string): void {
   });
 
   es.addEventListener("token_delta", (e: MessageEvent<string>) => {
+    if (!isActive()) return;
     const d = parseSSEData<TokenDeltaPayload>(e.data);
     const key = streamKey(d.round, d.panelist_index);
     const entry = state.streaming.get(key);
@@ -596,6 +626,7 @@ function openDebate(id: string): void {
   });
 
   es.addEventListener("turn_complete", (e: MessageEvent<string>) => {
+    if (!isActive()) return;
     const turn = parseSSEData<Turn>(e.data);
     const key = streamKey(turn.round, turn.panelist_index);
     state.streaming.delete(key);
@@ -608,6 +639,7 @@ function openDebate(id: string): void {
   });
 
   es.addEventListener("round_complete", (e: MessageEvent<string>) => {
+    if (!isActive()) return;
     const payload = parseSSEData<RoundCompletePayload>(e.data);
     if (payload.debate) state.activeDebate = payload.debate;
     renderArenaHeader();
@@ -615,6 +647,7 @@ function openDebate(id: string): void {
   });
 
   es.addEventListener("interjection_added", (e: MessageEvent<string>) => {
+    if (!isActive()) return;
     const ij = parseSSEData<Interjection>(e.data);
     if (!state.interjections.some((existing) => existing.id === ij.id)) {
       state.interjections.push(ij);
@@ -623,6 +656,7 @@ function openDebate(id: string): void {
   });
 
   es.addEventListener("chair_start", (e: MessageEvent<string>) => {
+    if (!isActive()) return;
     const payload = parseSSEData<ChairStartPayload>(e.data);
     if (state.activeDebate) {
       state.activeDebate.status = "synthesizing";
@@ -634,12 +668,14 @@ function openDebate(id: string): void {
   });
 
   es.addEventListener("chair_delta", (e: MessageEvent<string>) => {
+    if (!isActive()) return;
     const payload = parseSSEData<ChairDeltaPayload>(e.data);
     state.chairStreamText += payload.delta;
     renderVerdict(true);
   });
 
   es.addEventListener("debate_complete", (e: MessageEvent<string>) => {
+    if (!isActive()) return;
     state.activeDebate = parseSSEData<Debate>(e.data);
     state.streaming.clear();
     state.chairStreamText = "";
