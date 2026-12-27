@@ -778,16 +778,17 @@ function buildTurnCard(turn: Turn | StreamingTurn, isStreaming: boolean): HTMLEl
 
   const sub = document.createElement("div");
   sub.className = "turn-sub";
-  const pBadge = document.createElement("span");
-  pBadge.className = `privacy-badge privacy-${turn.privacy}`;
-  pBadge.textContent = privacyLabel(turn.privacy, true);
-  sub.appendChild(pBadge);
   if (state.revealNames) {
+    const pBadge = document.createElement("span");
+    pBadge.className = `privacy-badge privacy-${turn.privacy}`;
+    pBadge.textContent = privacyLabel(turn.privacy, true);
+    sub.appendChild(pBadge);
     const idSpan = document.createElement("span");
     idSpan.textContent = turn.model_id;
     sub.appendChild(idSpan);
   }
-  left.append(title, sub);
+  if (state.revealNames) left.append(title, sub);
+  else left.append(title);
 
   const votes = document.createElement("div");
   votes.className = "vote-cluster";
