@@ -296,6 +296,7 @@ func (r *Router) streamOpenCodeGo(
 	if err != nil {
 		return CompletionResult{}, err
 	}
+	maxTokens = openCodeGoMaxTokens(maxTokens)
 	res, status, err := r.streamOpenAICompat(ctx, model, baseURL, key, nil, systemPrompt, userPrompt, maxTokens, onDelta, true)
 	if status == http.StatusUnauthorized {
 		key2, kerr := r.getOpenCodeGoKey(ctx, model, true)
@@ -452,7 +453,7 @@ func (r *Router) streamOpenAICompat(
 			if chunk.Usage.CompletionTokensDetails != nil {
 				res.ReasoningTokens = chunk.Usage.CompletionTokensDetails.ReasoningTokens
 			}
-			if chunk.Usage.Cost != nil {
+			if chunk.Usage.Cost != nil && model.Provider != "opencode-go" {
 				res.CostUSD = *chunk.Usage.Cost
 				costReported = true
 			}
@@ -590,12 +591,20 @@ const (
 )
 
 const geminiThinkingHeadroomTokens = 8192
+const openCodeGoThinkingHeadroomTokens = 8192
 
 func geminiMaxOutputTokens(maxTokens int) int {
 	if maxTokens <= 0 {
 		maxTokens = 1600
 	}
 	return maxTokens + geminiThinkingHeadroomTokens
+}
+
+func openCodeGoMaxTokens(maxTokens int) int {
+	if maxTokens <= 0 {
+		maxTokens = 1600
+	}
+	return maxTokens + openCodeGoThinkingHeadroomTokens
 }
 
 func (r *Router) acquireOpenCodeSlot(ctx context.Context) (func(), error) {

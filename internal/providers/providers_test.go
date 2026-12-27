@@ -167,7 +167,7 @@ func TestStreamOpenCodeGoDirectHTTPAndCredentials(t *testing.T) {
 		_ = json.Unmarshal(body, &captured)
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
-		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":30,\"prompt_tokens_details\":{\"cached_tokens\":20}}}\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":30,\"cost\":0,\"prompt_tokens_details\":{\"cached_tokens\":20}}}\n\n")
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer srv.Close()
@@ -202,7 +202,7 @@ func TestStreamOpenCodeGoDirectHTTPAndCredentials(t *testing.T) {
 	if gotUA != "council/1.0" {
 		t.Fatalf("unexpected user agent: %q", gotUA)
 	}
-	if captured["model"] != "deepseek-v4.1-flash" || captured["stream"] != true || captured["max_tokens"] != float64(1000) {
+	if captured["model"] != "deepseek-v4.1-flash" || captured["stream"] != true || captured["max_tokens"] != float64(openCodeGoMaxTokens(1000)) {
 		t.Fatalf("unexpected request body: %+v", captured)
 	}
 
