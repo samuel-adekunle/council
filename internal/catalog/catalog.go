@@ -23,6 +23,7 @@ var validEnvVarRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 const (
 	DefaultOpenRouterBaseURL = "https://openrouter.ai/api/v1"
+	DefaultOpenCodeGoBaseURL = "https://opencode.ai/inference/go/openai/v1"
 )
 
 // ModelSpec describes a selectable LLM panelist or chair.
@@ -673,6 +674,11 @@ func (l *Loader) Load(ctx context.Context, probeVLLM bool) (*CatalogResponse, er
 
 	// 2. OpenCode Go subscription models (0-day ZDR)
 	if prov, ok := cfg.Providers["opencode-go"]; ok {
+		goBase := DefaultOpenCodeGoBaseURL
+		if prov.Settings.BaseURL != "" {
+			goBase = strings.TrimRight(prov.Settings.BaseURL, "/")
+		}
+		goKeyPath, goKeyEnv := parseSecretRef(prov.Settings.APIKey)
 		ids := make([]string, 0, len(prov.Models))
 		for mid, m := range prov.Models {
 			if !m.Disabled {
@@ -697,6 +703,9 @@ func (l *Loader) Load(ctx context.Context, probeVLLM bool) (*CatalogResponse, er
 				Privacy:       "go-zdr",
 				PrivacyNote:   "OpenCode Go 0-day ZDR (subscription)",
 				Online:        true,
+				BaseURL:       goBase,
+				APIKeyPath:    goKeyPath,
+				APIKeyEnv:     goKeyEnv,
 				PricingFamily: fam,
 			}
 			if sched != nil {

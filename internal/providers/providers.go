@@ -73,6 +73,10 @@ type Router struct {
 	orKeyMu sync.Mutex
 	orKey   string
 
+	goKeyMu     sync.Mutex
+	goKey       string
+	goSessionID string
+
 	cliMu  sync.Mutex
 	cliSem chan struct{}
 }
@@ -84,7 +88,8 @@ func NewRouter(loader *catalog.Loader) *Router {
 		HTTPClient: &http.Client{
 			Timeout: 200 * time.Second,
 		},
-		cliSem: make(chan struct{}, maxConcurrentOpenCodeCLI),
+		goSessionID: fmt.Sprintf("council-%d", time.Now().UnixNano()),
+		cliSem:      make(chan struct{}, maxConcurrentOpenCodeCLI),
 	}
 }
 
@@ -160,6 +165,65 @@ func extractOpenRouterKey(raw []byte) string {
 	return ""
 }
 
+func (r *Router) getOpenCodeGoKey(ctx context.Context, model catalog.ModelSpec, forceRefresh bool) (string, error) {
+	if configured := resolveConfiguredSecret(model.APIKeyEnv, model.APIKeyPath); configured != "" {
+		return configured, nil
+	}
+	if env := strings.TrimSpace(os.Getenv("OPENCODE_API_KEY")); env != "" {
+		return env, nil
+	}
+	r.goKeyMu.Lock()
+	defer r.goKeyMu.Unlock()
+	if !forceRefresh && r.goKey != "" {
+		return r.goKey, nil
+	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "opencode", "auth", "export")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("opencode auth export failed for opencode-go: %w", err)
+	}
+	key := extractOpenCodeGoKey(out)
+	if key == "" {
+		return "", fmt.Errorf("opencode credentials not found in opencode auth export")
+	}
+	r.goKey = key
+	return r.goKey, nil
+}
+
+func extractOpenCodeGoKey(raw []byte) string {
+	var entries []struct {
+		IntegrationID string          `json:"integrationID"`
+		Value         json.RawMessage `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if e.IntegrationID != "opencode" && e.IntegrationID != "opencode-go" {
+			continue
+		}
+		var strVal string
+		if err := json.Unmarshal(e.Value, &strVal); err == nil && strings.TrimSpace(strVal) != "" {
+			return strings.TrimSpace(strVal)
+		}
+		var objVal struct {
+			Access string `json:"access"`
+			Key    string `json:"key"`
+		}
+		if err := json.Unmarshal(e.Value, &objVal); err == nil {
+			if strings.TrimSpace(objVal.Access) != "" {
+				return strings.TrimSpace(objVal.Access)
+			}
+			if strings.TrimSpace(objVal.Key) != "" {
+				return strings.TrimSpace(objVal.Key)
+			}
+		}
+	}
+	return ""
+}
+
 // Stream dispatches to the model's provider implementation.
 func (r *Router) Stream(
 	ctx context.Context,
@@ -180,8 +244,10 @@ func (r *Router) Stream(
 		res, err = r.streamOpenRouter(ctx, model, systemPrompt, userPrompt, maxTokens, onDelta)
 	case "gemini":
 		res, err = r.streamGemini(ctx, model, systemPrompt, userPrompt, maxTokens, onDelta)
-	case "opencode", "opencode-go":
+	case "opencode":
 		res, err = r.streamOpenCodeCLI(ctx, model, systemPrompt, userPrompt, onDelta)
+	case "opencode-go":
+		res, err = r.streamOpenCodeGo(ctx, model, systemPrompt, userPrompt, maxTokens, onDelta)
 	case "vllm":
 		res, err = r.streamVLLM(ctx, model, systemPrompt, userPrompt, maxTokens, onDelta)
 	default:
@@ -210,6 +276,31 @@ func (r *Router) streamOpenRouter(
 		key2, kerr := r.getOpenRouterKey(ctx, model, true)
 		if kerr == nil && key2 != key {
 			res, _, err = r.streamOpenAICompat(ctx, model, model.BaseURL, key2, model.ExtraBody, systemPrompt, userPrompt, maxTokens, onDelta, true)
+		}
+	}
+	return res, err
+}
+
+func (r *Router) streamOpenCodeGo(
+	ctx context.Context,
+	model catalog.ModelSpec,
+	systemPrompt, userPrompt string,
+	maxTokens int,
+	onDelta func(string),
+) (CompletionResult, error) {
+	baseURL := model.BaseURL
+	if baseURL == "" {
+		baseURL = catalog.DefaultOpenCodeGoBaseURL
+	}
+	key, err := r.getOpenCodeGoKey(ctx, model, false)
+	if err != nil {
+		return CompletionResult{}, err
+	}
+	res, status, err := r.streamOpenAICompat(ctx, model, baseURL, key, nil, systemPrompt, userPrompt, maxTokens, onDelta, true)
+	if status == http.StatusUnauthorized {
+		key2, kerr := r.getOpenCodeGoKey(ctx, model, true)
+		if kerr == nil && key2 != key {
+			res, _, err = r.streamOpenAICompat(ctx, model, baseURL, key2, nil, systemPrompt, userPrompt, maxTokens, onDelta, true)
 		}
 	}
 	return res, err
@@ -271,6 +362,14 @@ func (r *Router) streamOpenAICompat(
 	if model.Provider == "openrouter" {
 		req.Header.Set("HTTP-Referer", resolveOpenRouterReferer())
 		req.Header.Set("X-Title", "Council")
+	}
+	if model.Provider == "opencode-go" {
+		sessionID := r.goSessionID
+		if sessionID == "" {
+			sessionID = "council"
+		}
+		req.Header.Set("User-Agent", "council/1.0")
+		req.Header.Set("x-opencode-session", sessionID)
 	}
 
 	resp, err := r.HTTPClient.Do(req)
@@ -632,7 +731,7 @@ func (r *Router) streamOpenCodeCLI(
 	scanErr := scanner.Err()
 	waitErr := cmd.Wait()
 	res.Text = out.String()
-	res.CostUSD = r.openCodeCLICost(model, res)
+	res.CostUSD = 0
 	if scanErr != nil {
 		return res, fmt.Errorf("%s stream read failed: %w", model.Provider, scanErr)
 	}
@@ -647,11 +746,4 @@ func (r *Router) streamOpenCodeCLI(
 		return res, fmt.Errorf("%s error: %s", model.Provider, res.Error)
 	}
 	return res, nil
-}
-
-func (r *Router) openCodeCLICost(model catalog.ModelSpec, res CompletionResult) float64 {
-	if model.Provider != "opencode-go" || r.Loader == nil {
-		return 0
-	}
-	return r.Loader.EstimateCostUSD(model.ID, res.InputTokens, res.CachedTokens, res.OutputTokens)
 }

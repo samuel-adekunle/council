@@ -94,9 +94,9 @@ func TestStreamOpenCodeZenArgLimitAndMultiStepAndPartialErrors(t *testing.T) {
 	writeFake(`
 cat <<'EOF'
 {"type":"text","part":{"text":"part1 "}}
-{"type":"step_finish","part":{"tokens":{"input":10,"output":20,"reasoning":5,"cache":{"read":100}}}}
+{"type":"step_finish","part":{"tokens":{"input":10,"output":20,"reasoning":5,"cache":{"read":100,"write":4}}}}
 {"type":"text","part":{"text":"part2"}}
-{"type":"step_finish","part":{"tokens":{"input":15,"output":25,"reasoning":7,"cache":{"read":200}}}}
+{"type":"step_finish","part":{"tokens":{"input":15,"output":25,"reasoning":7,"cache":{"read":200,"write":6}}}}
 EOF
 `)
 	res, err := router.streamOpenCodeZen(context.Background(), model, "sys", "usr", nil)
@@ -106,7 +106,7 @@ EOF
 	if res.Text != "part1 part2" {
 		t.Fatalf("unexpected text: %q", res.Text)
 	}
-	if res.InputTokens != 25 || res.CachedTokens != 300 || res.ReasoningTokens != 12 || res.OutputTokens != 57 {
+	if res.InputTokens != 35 || res.CachedTokens != 300 || res.ReasoningTokens != 12 || res.OutputTokens != 57 {
 		t.Fatalf("unexpected accumulated tokens: %+v", res)
 	}
 	if res.CostUSD != 0 {
@@ -156,54 +156,59 @@ echo '{"type":"text","part":{"text":"ok"}}'`)
 	}
 }
 
-func TestStreamOpenCodeGoCostCacheWriteAndPartialErrors(t *testing.T) {
-	binDir := t.TempDir()
-	script := filepath.Join(binDir, "opencode")
-	writeFake := func(body string) {
-		if err := os.WriteFile(script, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", binDir+":"+os.Getenv("PATH"))
-	t.Setenv("COUNCIL_OPENCODE_AGENT", "")
+func TestStreamOpenCodeGoDirectHTTPAndCredentials(t *testing.T) {
+	var captured map[string]any
+	var gotAuth, gotSession, gotUA string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotSession = r.Header.Get("x-opencode-session")
+		gotUA = r.Header.Get("User-Agent")
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &captured)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":30,\"prompt_tokens_details\":{\"cached_tokens\":20}}}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
 
+	t.Setenv("TEST_GO_KEY", "go-secret")
 	router := NewRouter(&catalog.Loader{PricingPath: filepath.Join(t.TempDir(), "missing.json")})
 	model := catalog.ModelSpec{
 		ID:         "opencode-go/deepseek-v4.1-flash",
 		Provider:   "opencode-go",
 		UpstreamID: "deepseek-v4.1-flash",
+		BaseURL:    srv.URL,
+		APIKeyEnv:  "TEST_GO_KEY",
 	}
 
-	writeFake(`
-cat <<'EOF'
-{"type":"text","part":{"text":"hi"}}
-{"type":"step_finish","part":{"tokens":{"input":10,"output":20,"reasoning":5,"cache":{"read":100,"write":1000}}}}
-EOF
-`)
-	res, err := router.Stream(context.Background(), model, "sys", "usr", 100, nil)
+	res, err := router.Stream(context.Background(), model, "sys", "usr", 1000, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if res.Text != "hi" || res.InputTokens != 1010 || res.CachedTokens != 100 || res.ReasoningTokens != 5 || res.OutputTokens != 25 {
+	if res.Text != "hi" || res.InputTokens != 80 || res.CachedTokens != 20 || res.OutputTokens != 30 {
 		t.Fatalf("unexpected result: %+v", res)
 	}
-	want := (1010*0.15 + 100*0.003 + 25*0.6) / 1_000_000.0
+	want := (80*0.15 + 20*0.003 + 30*0.6) / 1_000_000.0
 	if res.CostUSD < want-1e-9 || res.CostUSD > want+1e-9 {
 		t.Fatalf("expected Go list-rate cost %v, got %v", want, res.CostUSD)
 	}
-
-	writeFake(`
-echo '{"type":"step_finish","part":{"tokens":{"input":10,"output":5,"cache":{"write":100}}}}'
-echo 'boom' >&2
-exit 2
-`)
-	res, err = router.Stream(context.Background(), model, "sys", "usr", 100, nil)
-	if err == nil || !strings.Contains(err.Error(), "boom") {
-		t.Fatalf("expected partial failure error, got res=%+v err=%v", res, err)
+	if gotAuth != "Bearer go-secret" {
+		t.Fatalf("unexpected auth header: %q", gotAuth)
 	}
-	wantPartial := (110*0.15 + 5*0.6) / 1_000_000.0
-	if res.CostUSD < wantPartial-1e-9 || res.CostUSD > wantPartial+1e-9 {
-		t.Fatalf("expected partial Go cost %v, got %v", wantPartial, res.CostUSD)
+	if gotSession == "" || gotSession == "council" {
+		t.Fatalf("expected generated session id, got %q", gotSession)
+	}
+	if gotUA != "council/1.0" {
+		t.Fatalf("unexpected user agent: %q", gotUA)
+	}
+	if captured["model"] != "deepseek-v4.1-flash" || captured["stream"] != true || captured["max_tokens"] != float64(1000) {
+		t.Fatalf("unexpected request body: %+v", captured)
+	}
+
+	export := []byte(`[{"integrationID":"openrouter","value":{"key":"or-key"}},{"integrationID":"opencode","value":{"access":"oauth-access","refresh":"r"}}]`)
+	if got := extractOpenCodeGoKey(export); got != "oauth-access" {
+		t.Fatalf("expected oauth access token, got %q", got)
 	}
 }
 
