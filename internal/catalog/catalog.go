@@ -706,6 +706,7 @@ func (l *Loader) Load(ctx context.Context, probeVLLM bool) (*CatalogResponse, er
 				BaseURL:       goBase,
 				APIKeyPath:    goKeyPath,
 				APIKeyEnv:     goKeyEnv,
+				ExtraBody:     deepMerge(prov.Body, prov.Models[mid].Body),
 				PricingFamily: fam,
 			}
 			if sched != nil {

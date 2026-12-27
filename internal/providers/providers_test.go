@@ -156,6 +156,25 @@ echo '{"type":"text","part":{"text":"ok"}}'`)
 	}
 }
 
+func TestOpenCodeGoExtraBodyDefaultsAndOverrides(t *testing.T) {
+	mm := catalog.ModelSpec{UpstreamID: "minimax-m4"}
+	body := openCodeGoExtraBody(mm)
+	if body["reasoning_effort"] != "medium" {
+		t.Fatalf("expected MiniMax default reasoning_effort medium, got %+v", body)
+	}
+	override := catalog.ModelSpec{
+		UpstreamID: "minimax-m4",
+		ExtraBody:  map[string]any{"reasoning_effort": "low"},
+	}
+	if got := openCodeGoExtraBody(override)["reasoning_effort"]; got != "low" {
+		t.Fatalf("expected explicit reasoning_effort override, got %v", got)
+	}
+	deepseek := catalog.ModelSpec{UpstreamID: "deepseek-v4.1-flash"}
+	if got := openCodeGoExtraBody(deepseek); len(got) != 0 {
+		t.Fatalf("expected no default body for deepseek, got %+v", got)
+	}
+}
+
 func TestStreamOpenCodeGoDirectHTTPAndCredentials(t *testing.T) {
 	var captured map[string]any
 	var gotAuth, gotSession, gotUA string

@@ -297,11 +297,12 @@ func (r *Router) streamOpenCodeGo(
 		return CompletionResult{}, err
 	}
 	maxTokens = openCodeGoMaxTokens(maxTokens)
-	res, status, err := r.streamOpenAICompat(ctx, model, baseURL, key, nil, systemPrompt, userPrompt, maxTokens, onDelta, true)
+	extraBody := openCodeGoExtraBody(model)
+	res, status, err := r.streamOpenAICompat(ctx, model, baseURL, key, extraBody, systemPrompt, userPrompt, maxTokens, onDelta, true)
 	if status == http.StatusUnauthorized {
 		key2, kerr := r.getOpenCodeGoKey(ctx, model, true)
 		if kerr == nil && key2 != key {
-			res, _, err = r.streamOpenAICompat(ctx, model, baseURL, key2, nil, systemPrompt, userPrompt, maxTokens, onDelta, true)
+			res, _, err = r.streamOpenAICompat(ctx, model, baseURL, key2, extraBody, systemPrompt, userPrompt, maxTokens, onDelta, true)
 		}
 	}
 	return res, err
@@ -592,6 +593,25 @@ const (
 
 const geminiThinkingHeadroomTokens = 8192
 const openCodeGoThinkingHeadroomTokens = 8192
+
+var defaultOpenCodeGoBody = map[string]map[string]any{
+	"minimax-m4": {"reasoning_effort": "medium"},
+}
+
+func openCodeGoExtraBody(model catalog.ModelSpec) map[string]any {
+	defaults, ok := defaultOpenCodeGoBody[model.UpstreamID]
+	if !ok {
+		return model.ExtraBody
+	}
+	merged := make(map[string]any, len(defaults)+len(model.ExtraBody))
+	for k, v := range defaults {
+		merged[k] = v
+	}
+	for k, v := range model.ExtraBody {
+		merged[k] = v
+	}
+	return merged
+}
 
 func geminiMaxOutputTokens(maxTokens int) int {
 	if maxTokens <= 0 {
