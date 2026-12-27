@@ -271,11 +271,11 @@ func (r *Router) streamOpenRouter(
 	if err != nil {
 		return CompletionResult{}, err
 	}
-	res, status, err := r.streamOpenAICompat(ctx, model, model.BaseURL, key, model.ExtraBody, systemPrompt, userPrompt, maxTokens, onDelta, true)
+	res, status, err := r.streamOpenAICompat(ctx, model, model.BaseURL, key, openRouterExtraBody(model), systemPrompt, userPrompt, maxTokens, onDelta, true)
 	if status == http.StatusUnauthorized {
 		key2, kerr := r.getOpenRouterKey(ctx, model, true)
 		if kerr == nil && key2 != key {
-			res, _, err = r.streamOpenAICompat(ctx, model, model.BaseURL, key2, model.ExtraBody, systemPrompt, userPrompt, maxTokens, onDelta, true)
+			res, _, err = r.streamOpenAICompat(ctx, model, model.BaseURL, key2, openRouterExtraBody(model), systemPrompt, userPrompt, maxTokens, onDelta, true)
 		}
 	}
 	return res, err
@@ -502,6 +502,7 @@ func (r *Router) streamGemini(
 		Stream:            ptr(true),
 		GenerationConfig: &gaos_interactions.GenerationConfig{
 			MaxOutputTokens: ptr(geminiMaxOutputTokens(maxTokens)),
+			ThinkingLevel:   geminiThinkingLevel(model.UpstreamID),
 		},
 	})
 
@@ -595,22 +596,50 @@ const geminiThinkingHeadroomTokens = 8192
 const openCodeGoThinkingHeadroomTokens = 8192
 
 var defaultOpenCodeGoBody = map[string]map[string]any{
-	"minimax-m4": {"reasoning_effort": "medium"},
+	"deepseek-v4.1-flash": {"reasoning_effort": "high"},
+	"hy4-flash":           {"reasoning_effort": "none"},
+	"kimi-k3.2-flash":     {"reasoning_effort": "high"},
+	"minimax-m4":          {"reasoning_effort": "xhigh"},
 }
 
-func openCodeGoExtraBody(model catalog.ModelSpec) map[string]any {
-	defaults, ok := defaultOpenCodeGoBody[model.UpstreamID]
-	if !ok {
-		return model.ExtraBody
+var defaultOpenRouterBody = map[string]map[string]any{
+	"anthropic/claude-sonnet-5.6": {"reasoning": map[string]any{"effort": "xhigh"}},
+}
+
+var defaultGeminiThinkingLevels = map[string]string{
+	"gemini-4-neon": "high",
+	"gemini-helium": "high",
+}
+
+func mergeDefaultBody(defaults, overrides map[string]any) map[string]any {
+	if len(defaults) == 0 {
+		return overrides
 	}
-	merged := make(map[string]any, len(defaults)+len(model.ExtraBody))
+	merged := make(map[string]any, len(defaults)+len(overrides))
 	for k, v := range defaults {
 		merged[k] = v
 	}
-	for k, v := range model.ExtraBody {
+	for k, v := range overrides {
 		merged[k] = v
 	}
 	return merged
+}
+
+func openCodeGoExtraBody(model catalog.ModelSpec) map[string]any {
+	return mergeDefaultBody(defaultOpenCodeGoBody[model.UpstreamID], model.ExtraBody)
+}
+
+func openRouterExtraBody(model catalog.ModelSpec) map[string]any {
+	return mergeDefaultBody(defaultOpenRouterBody[model.UpstreamID], model.ExtraBody)
+}
+
+func geminiThinkingLevel(upstreamID string) *gaos_interactions.ThinkingLevel {
+	level, ok := defaultGeminiThinkingLevels[upstreamID]
+	if !ok {
+		return nil
+	}
+	value := gaos_interactions.ThinkingLevel(level)
+	return &value
 }
 
 func geminiMaxOutputTokens(maxTokens int) int {

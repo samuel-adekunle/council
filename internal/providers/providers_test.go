@@ -156,22 +156,39 @@ echo '{"type":"text","part":{"text":"ok"}}'`)
 	}
 }
 
-func TestOpenCodeGoExtraBodyDefaultsAndOverrides(t *testing.T) {
-	mm := catalog.ModelSpec{UpstreamID: "minimax-m4"}
-	body := openCodeGoExtraBody(mm)
-	if body["reasoning_effort"] != "medium" {
-		t.Fatalf("expected MiniMax default reasoning_effort medium, got %+v", body)
+func TestCouncilReasoningDefaultsAreOneBelowMax(t *testing.T) {
+	wantGo := map[string]string{
+		"deepseek-v4.1-flash": "high",
+		"hy4-flash":           "none",
+		"kimi-k3.2-flash":     "high",
+		"minimax-m4":          "xhigh",
+	}
+	for upstreamID, want := range wantGo {
+		if got := openCodeGoExtraBody(catalog.ModelSpec{UpstreamID: upstreamID})["reasoning_effort"]; got != want {
+			t.Fatalf("%s reasoning_effort got %v want %s", upstreamID, got, want)
+		}
 	}
 	override := catalog.ModelSpec{
 		UpstreamID: "minimax-m4",
-		ExtraBody:  map[string]any{"reasoning_effort": "low"},
+		ExtraBody:  map[string]any{"reasoning_effort": "medium"},
 	}
-	if got := openCodeGoExtraBody(override)["reasoning_effort"]; got != "low" {
-		t.Fatalf("expected explicit reasoning_effort override, got %v", got)
+	if got := openCodeGoExtraBody(override)["reasoning_effort"]; got != "medium" {
+		t.Fatalf("explicit Go body override got %v", got)
 	}
-	deepseek := catalog.ModelSpec{UpstreamID: "deepseek-v4.1-flash"}
-	if got := openCodeGoExtraBody(deepseek); len(got) != 0 {
-		t.Fatalf("expected no default body for deepseek, got %+v", got)
+
+	sonnet := openRouterExtraBody(catalog.ModelSpec{UpstreamID: "anthropic/claude-sonnet-5.6"})
+	reasoning, _ := sonnet["reasoning"].(map[string]any)
+	if reasoning["effort"] != "xhigh" {
+		t.Fatalf("unexpected Sonnet reasoning body: %+v", sonnet)
+	}
+	for _, upstreamID := range []string{"gemini-4-neon", "gemini-helium"} {
+		level := geminiThinkingLevel(upstreamID)
+		if level == nil || string(*level) != "high" {
+			t.Fatalf("%s thinking level got %v", upstreamID, level)
+		}
+	}
+	if geminiThinkingLevel("unknown") != nil {
+		t.Fatal("expected no default thinking level for unknown Gemini model")
 	}
 }
 
