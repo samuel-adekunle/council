@@ -157,8 +157,8 @@ echo '{"type":"text","part":{"text":"ok"}}'`)
 }
 
 func TestCouncilReasoningUsesProviderDefaultsExceptMiniMax(t *testing.T) {
-	if got := openCodeGoExtraBody(catalog.ModelSpec{UpstreamID: "minimax-m4"})["reasoning_effort"]; got != "medium" {
-		t.Fatalf("expected MiniMax operational override medium, got %v", got)
+	if got := openCodeGoExtraBody(catalog.ModelSpec{UpstreamID: "minimax-m4"})["reasoning_effort"]; got != "high" {
+		t.Fatalf("expected MiniMax override high, got %v", got)
 	}
 	for _, upstreamID := range []string{"deepseek-v4.1-flash", "hy4-flash", "kimi-k3.2-flash"} {
 		if got := openCodeGoExtraBody(catalog.ModelSpec{UpstreamID: upstreamID}); len(got) != 0 {

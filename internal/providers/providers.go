@@ -596,7 +596,7 @@ const geminiThinkingHeadroomTokens = 8192
 const openCodeGoThinkingHeadroomTokens = 8192
 
 var defaultOpenCodeGoBody = map[string]map[string]any{
-	"minimax-m4": {"reasoning_effort": "medium"},
+	"minimax-m4": {"reasoning_effort": "high"},
 }
 
 func mergeDefaultBody(defaults, overrides map[string]any) map[string]any {
