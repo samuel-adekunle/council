@@ -596,19 +596,7 @@ const geminiThinkingHeadroomTokens = 8192
 const openCodeGoThinkingHeadroomTokens = 8192
 
 var defaultOpenCodeGoBody = map[string]map[string]any{
-	"deepseek-v4.1-flash": {"reasoning_effort": "high"},
-	"hy4-flash":           {"reasoning_effort": "none"},
-	"kimi-k3.2-flash":     {"reasoning_effort": "high"},
-	"minimax-m4":          {"reasoning_effort": "xhigh"},
-}
-
-var defaultOpenRouterBody = map[string]map[string]any{
-	"anthropic/claude-sonnet-5.6": {"reasoning": map[string]any{"effort": "xhigh"}},
-}
-
-var defaultGeminiThinkingLevels = map[string]string{
-	"gemini-4-neon": "high",
-	"gemini-helium": "high",
+	"minimax-m4": {"reasoning_effort": "medium"},
 }
 
 func mergeDefaultBody(defaults, overrides map[string]any) map[string]any {
@@ -630,16 +618,11 @@ func openCodeGoExtraBody(model catalog.ModelSpec) map[string]any {
 }
 
 func openRouterExtraBody(model catalog.ModelSpec) map[string]any {
-	return mergeDefaultBody(defaultOpenRouterBody[model.UpstreamID], model.ExtraBody)
+	return model.ExtraBody
 }
 
 func geminiThinkingLevel(upstreamID string) *gaos_interactions.ThinkingLevel {
-	level, ok := defaultGeminiThinkingLevels[upstreamID]
-	if !ok {
-		return nil
-	}
-	value := gaos_interactions.ThinkingLevel(level)
-	return &value
+	return nil
 }
 
 func geminiMaxOutputTokens(maxTokens int) int {

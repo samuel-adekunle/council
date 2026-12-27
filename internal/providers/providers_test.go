@@ -156,39 +156,29 @@ echo '{"type":"text","part":{"text":"ok"}}'`)
 	}
 }
 
-func TestCouncilReasoningDefaultsAreOneBelowMax(t *testing.T) {
-	wantGo := map[string]string{
-		"deepseek-v4.1-flash": "high",
-		"hy4-flash":           "none",
-		"kimi-k3.2-flash":     "high",
-		"minimax-m4":          "xhigh",
+func TestCouncilReasoningUsesProviderDefaultsExceptMiniMax(t *testing.T) {
+	if got := openCodeGoExtraBody(catalog.ModelSpec{UpstreamID: "minimax-m4"})["reasoning_effort"]; got != "medium" {
+		t.Fatalf("expected MiniMax operational override medium, got %v", got)
 	}
-	for upstreamID, want := range wantGo {
-		if got := openCodeGoExtraBody(catalog.ModelSpec{UpstreamID: upstreamID})["reasoning_effort"]; got != want {
-			t.Fatalf("%s reasoning_effort got %v want %s", upstreamID, got, want)
+	for _, upstreamID := range []string{"deepseek-v4.1-flash", "hy4-flash", "kimi-k3.2-flash"} {
+		if got := openCodeGoExtraBody(catalog.ModelSpec{UpstreamID: upstreamID}); len(got) != 0 {
+			t.Fatalf("%s should use its provider default, got %+v", upstreamID, got)
 		}
 	}
 	override := catalog.ModelSpec{
 		UpstreamID: "minimax-m4",
-		ExtraBody:  map[string]any{"reasoning_effort": "medium"},
+		ExtraBody:  map[string]any{"reasoning_effort": "low"},
 	}
-	if got := openCodeGoExtraBody(override)["reasoning_effort"]; got != "medium" {
+	if got := openCodeGoExtraBody(override)["reasoning_effort"]; got != "low" {
 		t.Fatalf("explicit Go body override got %v", got)
 	}
-
-	sonnet := openRouterExtraBody(catalog.ModelSpec{UpstreamID: "anthropic/claude-sonnet-5.6"})
-	reasoning, _ := sonnet["reasoning"].(map[string]any)
-	if reasoning["effort"] != "xhigh" {
-		t.Fatalf("unexpected Sonnet reasoning body: %+v", sonnet)
+	if got := openRouterExtraBody(catalog.ModelSpec{UpstreamID: "anthropic/claude-sonnet-5.6"}); len(got) != 0 {
+		t.Fatalf("Sonnet should use its provider default, got %+v", got)
 	}
 	for _, upstreamID := range []string{"gemini-4-neon", "gemini-helium"} {
-		level := geminiThinkingLevel(upstreamID)
-		if level == nil || string(*level) != "high" {
-			t.Fatalf("%s thinking level got %v", upstreamID, level)
+		if geminiThinkingLevel(upstreamID) != nil {
+			t.Fatalf("%s should use the Gemini API default", upstreamID)
 		}
-	}
-	if geminiThinkingLevel("unknown") != nil {
-		t.Fatal("expected no default thinking level for unknown Gemini model")
 	}
 }
 
