@@ -400,7 +400,7 @@ func (r *Router) streamGemini(
 		Store:             ptr(false),
 		Stream:            ptr(true),
 		GenerationConfig: &gaos_interactions.GenerationConfig{
-			MaxOutputTokens: ptr(maxTokens),
+			MaxOutputTokens: ptr(geminiMaxOutputTokens(maxTokens)),
 		},
 	})
 
@@ -489,6 +489,15 @@ const (
 	maxOpenCodeArgBytes      = 120 * 1024
 	maxConcurrentOpenCodeCLI = 2
 )
+
+const geminiThinkingHeadroomTokens = 8192
+
+func geminiMaxOutputTokens(maxTokens int) int {
+	if maxTokens <= 0 {
+		maxTokens = 1600
+	}
+	return maxTokens + geminiThinkingHeadroomTokens
+}
 
 func (r *Router) acquireOpenCodeSlot(ctx context.Context) (func(), error) {
 	r.cliMu.Lock()

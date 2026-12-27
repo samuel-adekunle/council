@@ -233,6 +233,18 @@ func TestAcquireOpenCodeSlotCapsConcurrency(t *testing.T) {
 	release3()
 }
 
+func TestGeminiMaxOutputTokensAddsThinkingHeadroom(t *testing.T) {
+	if got := geminiMaxOutputTokens(4000); got != 4000+geminiThinkingHeadroomTokens {
+		t.Fatalf("unexpected panelist Gemini max output tokens: %d", got)
+	}
+	if got := geminiMaxOutputTokens(3000); got != 3000+geminiThinkingHeadroomTokens {
+		t.Fatalf("unexpected chair Gemini max output tokens: %d", got)
+	}
+	if got := geminiMaxOutputTokens(0); got != 1600+geminiThinkingHeadroomTokens {
+		t.Fatalf("unexpected default Gemini max output tokens: %d", got)
+	}
+}
+
 func TestRefererRejectsUserinfoAndSecretRefs(t *testing.T) {
 	t.Setenv("COUNCIL_REFERER", "https://user:pass@evil.example.com/")
 	if got := resolveOpenRouterReferer(); got != "https://github.com/samuel-adekunle/council" {
